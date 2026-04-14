@@ -1,6 +1,5 @@
 /**
  * Query Engine - Core LLM interaction loop
- * Reference: Claude Code src/QueryEngine.ts, shenbi-agent-sdk query_engine.py
  */
 
 import Anthropic from '@anthropic-ai/sdk';

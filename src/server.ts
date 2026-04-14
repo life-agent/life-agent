@@ -1,6 +1,5 @@
 /**
  * HTTP Server - Fastify + SSE
- * Reference: shenbi-agent-sdk server.py
  */
 
 import Fastify from 'fastify';

@@ -1,6 +1,5 @@
 /**
  * Agent - Main entry point
- * Reference: shenbi-agent-sdk agent.py
  */
 
 import { QueryEngine } from './query-engine.js';

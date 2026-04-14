@@ -1,6 +1,5 @@
 /**
  * Session Storage - Persist sessions to disk
- * Reference: shenbi-agent-sdk session_storage.py
  */
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'fs';

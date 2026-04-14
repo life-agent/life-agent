@@ -1,6 +1,5 @@
 /**
  * Bash tool - Execute shell commands
- * Reference: shenbi-agent-sdk bash.py
  */
 
 import { spawn } from 'child_process';

@@ -31,7 +31,11 @@ export function MessageItem({ message, currentTool }: MessageItemProps) {
             : 'bg-white border border-gray-200'
         }`}>
           {isUser ? (
-            <p className="whitespace-pre-wrap">{message.content}</p>
+            <div className="prose prose-sm max-w-none prose-invert">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                {message.content}
+              </ReactMarkdown>
+            </div>
           ) : (
             <div className="prose prose-sm max-w-none">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>

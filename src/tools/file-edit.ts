@@ -1,6 +1,5 @@
 /**
  * FileEdit tool - Edit file contents using string replacement
- * Reference: shenbi-agent-sdk file_edit.py
  */
 
 import { readFileSync, writeFileSync, existsSync } from 'fs';

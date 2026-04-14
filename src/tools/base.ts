@@ -1,6 +1,5 @@
 /**
  * Tool base class and factory
- * Reference: Claude Code src/Tool.ts, shenbi-agent-sdk tools.py
  */
 
 import type { Tool, ToolInputJSONSchema, ToolResult, ToolContext } from '../types.js';

@@ -1,6 +1,5 @@
 /**
  * FileWrite tool - Write file contents
- * Reference: shenbi-agent-sdk file_write.py
  */
 
 import { writeFileSync, mkdirSync, existsSync } from 'fs';

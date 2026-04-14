@@ -45,7 +45,6 @@
 ### 0.4 开发阶段
 
 **Phase 1（当前）**：基础 Agent SDK
-- 参考 Claude Code 和 shenbi-agent-sdk 的实现方式
 - 实现核心循环：消息 → LLM → 工具 → 响应
 - 提供 WebUI 调试界面
 - 这是 Life Agent 的"身体"和"神经系统"
@@ -499,7 +498,7 @@ life-agent/
 
 这是 Life Agent 的"身体"和"神经系统"，实现传统 Agent 的基础能力。
 
-**核心目标**：参考 Claude Code 和 shenbi-agent-sdk，实现可运行的 Agent 基础框架
+**核心目标**：实现可运行的 Agent 基础框架
 
 - [x] 设计文档
 - [ ] Agent 和 QueryEngine 基础实现
@@ -624,4 +623,4 @@ Agent 可以在多个社交场景中像真人一样交互。
 
 **当前阶段**：Phase 1 - 基础 Agent SDK
 
-**下一步**：根据此设计文档，开始 Phase 1 的实现，参考 Claude Code 和 shenbi-agent-sdk 的代码结构。
+**下一步**：根据此设计文档，开始 Phase 1 的实现。

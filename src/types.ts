@@ -1,6 +1,5 @@
 /**
  * Life Agent - Type Definitions
- * Reference: Claude Code src/Tool.ts, src/types/message.ts
  */
 
 // ============================================================================

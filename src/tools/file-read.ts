@@ -1,6 +1,5 @@
 /**
  * FileRead tool - Read file contents
- * Reference: shenbi-agent-sdk file_read.py
  */
 
 import { readFileSync, existsSync, statSync } from 'fs';

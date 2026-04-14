@@ -1,6 +1,5 @@
 /**
  * Grep tool - Search file contents
- * Reference: shenbi-agent-sdk grep.py
  */
 
 import { execSync } from 'child_process';

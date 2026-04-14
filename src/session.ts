@@ -1,6 +1,5 @@
 /**
  * Session - Manages a conversation session
- * Reference: shenbi-agent-sdk session.py
  */
 
 import { QueryEngine } from './query-engine.js';
