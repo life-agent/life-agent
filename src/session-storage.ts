@@ -9,7 +9,7 @@
  */
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, appendFileSync } from 'fs';
-import { dirname, join } from 'path';
+import { dirname } from 'path';
 import type { Message, SessionMetadata } from './types.js';
 import type { Logger } from './types.js';
 

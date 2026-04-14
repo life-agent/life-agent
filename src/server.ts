@@ -6,7 +6,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import type { Agent } from './agent.js';
 import type { Logger, SSEEvent } from './types.js';
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readFileSync, statSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -17,6 +17,7 @@ export interface ServerOptions {
   port: number;
   host: string;
   enableWebUI: boolean;
+  basePath?: string;
   logger?: Logger;
 }
 
@@ -25,7 +26,12 @@ export interface AgentServer {
 }
 
 export function createServer(options: ServerOptions): AgentServer {
-  const { agent, port, host, enableWebUI, logger } = options;
+  const { agent, port, host, enableWebUI, basePath, logger } = options;
+
+  // Normalize basePath: remove leading/trailing slashes
+  const normalizedBasePath = basePath?.replace(/^\/+|\/+$/g, '') || '';
+  const apiPrefix = normalizedBasePath ? `/${normalizedBasePath}/api` : '/api';
+  const staticPrefix = normalizedBasePath ? `/${normalizedBasePath}` : '/';
 
   const app = Fastify({
     logger: false,
@@ -37,10 +43,10 @@ export function createServer(options: ServerOptions): AgentServer {
     credentials: true,
   });
 
-  // API Routes
+  // API Routes with basePath prefix
 
   // List sessions
-  app.get('/api/sessions', async () => {
+  app.get(`${apiPrefix}/sessions`, async () => {
     const sessions = agent.listSessions();
     return {
       sessions: sessions.map((s) => ({
@@ -52,7 +58,7 @@ export function createServer(options: ServerOptions): AgentServer {
   });
 
   // Send message (non-streaming)
-  app.post('/api/sessions/:sessionId/messages', async (request) => {
+  app.post(`${apiPrefix}/sessions/:sessionId/messages`, async (request) => {
     const { sessionId } = request.params as { sessionId: string };
     const body = request.body as { content?: string };
     const content = body.content || '';
@@ -66,7 +72,7 @@ export function createServer(options: ServerOptions): AgentServer {
   });
 
   // SSE Stream endpoint
-  app.get('/api/sessions/:sessionId/stream', async (request, reply) => {
+  app.get(`${apiPrefix}/sessions/:sessionId/stream`, async (request, reply) => {
     const { sessionId } = request.params as { sessionId: string };
     const query = request.query as { content?: string };
     const content = query.content || '';
@@ -102,7 +108,7 @@ export function createServer(options: ServerOptions): AgentServer {
   });
 
   // Get session messages
-  app.get('/api/sessions/:sessionId/messages', async (request) => {
+  app.get(`${apiPrefix}/sessions/:sessionId/messages`, async (request) => {
     const { sessionId } = request.params as { sessionId: string };
     const session = agent.getSession(sessionId);
 
@@ -114,7 +120,7 @@ export function createServer(options: ServerOptions): AgentServer {
   });
 
   // Get file
-  app.get('/api/files/:fileId', async (request, reply) => {
+  app.get(`${apiPrefix}/files/:fileId`, async (request, reply) => {
     const { fileId } = request.params as { fileId: string };
     const sessionId = (request.query as { session?: string }).session;
 
@@ -131,7 +137,8 @@ export function createServer(options: ServerOptions): AgentServer {
       return { error: 'File not found' };
     }
 
-    return reply.sendFile(filePath);
+    const fileContent = readFileSync(filePath);
+    return reply.type('application/octet-stream').send(fileContent);
   });
 
   // Static files (WebUI)
@@ -152,35 +159,108 @@ export function createServer(options: ServerOptions): AgentServer {
     }
 
     if (staticDir) {
-      logger?.info(`Serving static files from: ${staticDir}`);
+      logger?.info(`Serving static files from: ${staticDir} at prefix: ${staticPrefix}`);
 
-      // Serve index.html for root path
-      app.get('/', async (_request, reply) => {
+      // Serve index.html for base path (without trailing slash)
+      app.get(staticPrefix, async (_request, reply) => {
         const indexPath = join(staticDir!, 'index.html');
         if (existsSync(indexPath)) {
-          const content = readFileSync(indexPath, 'utf-8');
+          let content = readFileSync(indexPath, 'utf-8');
+          // Inject base path into HTML for frontend to use
+          content = content.replace(
+            '<head>',
+            `<head><script>window.__BASE_PATH__ = '${normalizedBasePath ? '/' + normalizedBasePath : ''}';</script>`
+          );
+          // Rewrite asset paths to include basePath
+          if (normalizedBasePath) {
+            content = content.replace(/(src|href)="\//g, `$1="/${normalizedBasePath}/`);
+          }
           reply.type('text/html').send(content);
         } else {
-          reply.code(404).send('Not found');
+          reply.code(404).send({ error: 'index.html not found' });
         }
       });
 
-      // Static files
-      app.register(import('@fastify/static'), {
-        root: staticDir,
-        prefix: '/',
+      // Serve index.html for base path (with trailing slash)
+      app.get(`${staticPrefix}/`, async (_request, reply) => {
+        const indexPath = join(staticDir!, 'index.html');
+        if (existsSync(indexPath)) {
+          let content = readFileSync(indexPath, 'utf-8');
+          // Inject base path into HTML for frontend to use
+          content = content.replace(
+            '<head>',
+            `<head><script>window.__BASE_PATH__ = '${normalizedBasePath ? '/' + normalizedBasePath : ''}';</script>`
+          );
+          // Rewrite asset paths to include basePath
+          if (normalizedBasePath) {
+            content = content.replace(/(src|href)="\//g, `$1="/${normalizedBasePath}/`);
+          }
+          reply.type('text/html').send(content);
+        } else {
+          reply.code(404).send({ error: 'index.html not found' });
+        }
       });
-    } else {
-      logger?.warn('No static directory found, WebUI disabled');
 
-      // Fallback route
-      app.get('/', async () => {
-        return {
-          name: agent.name,
-          agent_id: agent.agentId,
-          message: 'WebUI not built. Please run `cd webui && pnpm build`',
-        };
+      // Serve static assets
+      app.get(`${staticPrefix}/*`, async (request, reply) => {
+        const params = request.params as { '*': string };
+        const filePath = params['*'];
+        const fullPath = join(staticDir!, filePath);
+
+        // Security check: ensure file is within static directory
+        if (!fullPath.startsWith(staticDir!)) {
+          reply.code(403).send({ error: 'Forbidden' });
+          return;
+        }
+
+        if (existsSync(fullPath) && statSync(fullPath).isFile()) {
+          const fileContent = readFileSync(fullPath);
+          // Determine content type based on extension
+          const ext = fullPath.split('.').pop()?.toLowerCase();
+          let contentType = 'application/octet-stream';
+          if (ext === 'js') contentType = 'application/javascript';
+          else if (ext === 'css') contentType = 'text/css';
+          else if (ext === 'html') contentType = 'text/html';
+          else if (ext === 'json') contentType = 'application/json';
+          else if (ext === 'png') contentType = 'image/png';
+          else if (ext === 'jpg' || ext === 'jpeg') contentType = 'image/jpeg';
+          else if (ext === 'svg') contentType = 'image/svg+xml';
+          return reply.type(contentType).send(fileContent);
+        } else {
+          // For SPA routes, return index.html
+          const indexPath = join(staticDir!, 'index.html');
+          if (existsSync(indexPath)) {
+            let content = readFileSync(indexPath, 'utf-8');
+            // Inject base path into HTML for frontend to use
+            content = content.replace(
+              '<head>',
+              `<head><script>window.__BASE_PATH__ = '${normalizedBasePath ? '/' + normalizedBasePath : ''}';</script>`
+            );
+            // Rewrite asset paths to include basePath
+            if (normalizedBasePath) {
+              content = content.replace(/(src|href)="\//g, `$1="/${normalizedBasePath}/`);
+            }
+            reply.type('text/html').send(content);
+          } else {
+            reply.code(404).send({ error: 'Not found' });
+          }
+        }
       });
+
+      // Redirect root to basePath if basePath is set
+      if (normalizedBasePath) {
+        app.get('/', async (_request, reply) => {
+          reply.redirect(staticPrefix);
+        });
+      }
+    } else {
+      logger?.warn('Static directory not found, WebUI will not be available');
+
+      if (!normalizedBasePath) {
+        app.get('/', async () => {
+          return { message: 'Agent API is running. WebUI not available.' };
+        });
+      }
     }
   }
 
@@ -188,9 +268,16 @@ export function createServer(options: ServerOptions): AgentServer {
   app.listen({ port, host }, (err) => {
     if (err) {
       logger?.error('Server error:', err);
-      throw err;
+      return;
     }
     logger?.info(`Server listening on http://${host}:${port}`);
+    if (normalizedBasePath) {
+      logger?.info(`  - WebUI: http://${host}:${port}/${normalizedBasePath}/`);
+      logger?.info(`  - API: http://${host}:${port}/${normalizedBasePath}/api`);
+    } else {
+      logger?.info(`  - WebUI: http://${host}:${port}/`);
+      logger?.info(`  - API: http://${host}:${port}/api`);
+    }
   });
 
   return {

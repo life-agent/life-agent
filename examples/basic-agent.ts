@@ -38,18 +38,20 @@ const CrawlerTool = buildTool({
 });
 
 // Create agent
+const agent_id= 'basic-agent-1'
 const agent = new Agent({
-  agentId: 'my-assistant',
+  agentId: agent_id,
   name: 'My Assistant',
   apiKey: process.env.API_KEY || '',
   baseUrl: process.env.BASE_URL,
   model: process.env.MODEL || 'claude-sonnet-4-6',
   maxTokens: parseInt(process.env.MAX_TOKENS || '8192', 10),
   port: 8000,
+  basePath: agent_id,
   tools: [...getDefaultTools(), CrawlerTool],
 });
 
-console.log(`Agent started! Visit http://localhost:${agent.port}`);
+console.log(`Agent started! Visit http://localhost:${agent.port}/${agent_id}`);
 console.log('Press Ctrl+C to stop');
 
 // Keep running

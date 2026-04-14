@@ -100,7 +100,7 @@ export class MemoryExtractor {
   /**
    * Run the actual extraction
    */
-  private async runExtraction(messages: Message[], sessionId: string): Promise<void> {
+  private async runExtraction(messages: Message[], _sessionId: string): Promise<void> {
     this.inProgress = true;
 
     try {

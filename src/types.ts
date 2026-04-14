@@ -202,6 +202,8 @@ export interface AgentConfig {
   compactThresholdPct?: number;
   /** Max tokens per LLM response (default: 8192) */
   maxTokens?: number;
+  /** Server base path for API routes (default: '') */
+  basePath?: string;
 }
 
 // ============================================================================

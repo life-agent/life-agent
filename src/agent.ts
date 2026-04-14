@@ -25,6 +25,7 @@ export class Agent {
   model: string;
   port: number;
   host: string;
+  basePath: string;
   rootDir: string;
   dataDir: string;
   tools: Tool[];
@@ -44,6 +45,7 @@ export class Agent {
     this.model = config.model || 'claude-sonnet-4-6';
     this.port = config.port || 8000;
     this.host = config.host || '0.0.0.0';
+    this.basePath = config.basePath?.replace(/^\/+|\/+$/g, '') || '';
     this.rootDir = config.rootDir || getLifeAgentRootDir();
     this.dataDir = getAgentDataDir(config.agentId);
     this.enableWebUI = config.enableWebUI !== false;
@@ -118,11 +120,13 @@ export class Agent {
       port: this.port,
       host: this.host,
       enableWebUI: this.enableWebUI,
+      basePath: this.basePath,
       logger: this.logger,
     });
 
-    this.logger.info(`WebUI: http://${this.host}:${this.port}/`);
-    this.logger.info(`API: http://${this.host}:${this.port}/api`);
+    const basePathPrefix = this.basePath ? `/${this.basePath}` : '';
+    this.logger.info(`WebUI: http://${this.host}:${this.port}${basePathPrefix}/`);
+    this.logger.info(`API: http://${this.host}:${this.port}${basePathPrefix}/api`);
   }
 
   /**
