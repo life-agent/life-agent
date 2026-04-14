@@ -30,11 +30,13 @@ export type ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock;
 export interface UserMessage {
   role: 'user';
   content: string | ContentBlock[];
+  timestamp?: number;
 }
 
 export interface AssistantMessage {
   role: 'assistant';
   content: string | ContentBlock[];
+  timestamp?: number;
 }
 
 export type Message = UserMessage | AssistantMessage;
@@ -198,11 +200,15 @@ export interface AgentConfig {
   contextWindow?: number;
   /** Compaction threshold percentage (default: 70) */
   compactThresholdPct?: number;
+  /** Max tokens per LLM response (default: 8192) */
+  maxTokens?: number;
 }
 
 // ============================================================================
 // Query Engine Configuration
 // ============================================================================
+
+import type { SessionStorage } from './session-storage.js';
 
 export interface QueryEngineConfig {
   apiKey: string;
@@ -217,6 +223,8 @@ export interface QueryEngineConfig {
   contextWindow?: number;
   compactThresholdPct?: number;
   rootDir?: string;
+  sessionStorage?: SessionStorage;
+  maxTokens?: number;
 }
 
 // ============================================================================

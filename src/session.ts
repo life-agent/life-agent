@@ -78,6 +78,13 @@ export class Session {
 
         // Save session after each message completion
         if (event.type === 'message_stop') {
+          // Add timestamp to the last message
+          if (this.messages.length > 0) {
+            const lastMessage = this.messages[this.messages.length - 1];
+            if (lastMessage && !lastMessage.timestamp) {
+              lastMessage.timestamp = Date.now();
+            }
+          }
           this.metadata.messageCount = this.messages.length;
           this.metadata.fileRegistry = Object.fromEntries(this.fileRegistry);
           this.save();

@@ -52,6 +52,9 @@ function App() {
                         id: generateId(),
                         role: msg.role,
                         content: msg.content,
+                        timestamp: msg.timestamp,
+                        startTime: msg.timestamp,
+                        endTime: msg.timestamp,
                       })
                     }
                   }

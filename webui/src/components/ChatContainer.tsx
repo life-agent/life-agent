@@ -19,6 +19,8 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
   const [compactInfo, setCompactInfo] = useState<{preTokens: number, postTokens: number} | null>(null)
   const streamingContentRef = useRef('')
   const streamingMessageIdRef = useRef<string | null>(null)
+  const streamingStartTimeRef = useRef<number | null>(null)
+  const messageStartTimesRef = useRef<Record<string, number>>({})
 
   // Reset state when session changes
   useEffect(() => {
@@ -28,11 +30,14 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
     setCompactInfo(null)
     streamingContentRef.current = ''
     streamingMessageIdRef.current = null
+    streamingStartTimeRef.current = null
+    messageStartTimesRef.current = {}
   }, [session.id])
 
   const handleDelta = useCallback((event: { delta: { text: string } }) => {
     if (!streamingMessageIdRef.current) {
       streamingMessageIdRef.current = generateId()
+      streamingStartTimeRef.current = Date.now()
     }
     const newContent = event.delta.text
     streamingContentRef.current += newContent
@@ -65,15 +70,19 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
   const handleMessageStop = useCallback(() => {
     const content = streamingContentRef.current
     const messageId = streamingMessageIdRef.current
-    if (messageId && content) {
+    const startTime = streamingStartTimeRef.current
+    if (messageId && content && startTime) {
       onMessagesChange(prevMessages => [...prevMessages, {
         id: messageId,
         role: 'assistant',
-        content: content
+        content: content,
+        startTime: startTime,
+        endTime: Date.now()
       }])
       setStreamingContent('')
       streamingContentRef.current = ''
       streamingMessageIdRef.current = null
+      streamingStartTimeRef.current = null
     }
     setIsStreaming(false)
     setCurrentTool(null) // Clear the tool card when message completes
@@ -105,12 +114,17 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
   })
 
   const handleSendMessage = useCallback(async (content: string) => {
-    // Add user message
+    // Add user message with start time
     const userMessageId = generateId()
+    const startTime = Date.now()
+    messageStartTimesRef.current[userMessageId] = startTime
+
     onMessagesChange(prevMessages => [...prevMessages, {
       id: userMessageId,
       role: 'user',
-      content
+      content,
+      startTime: startTime,
+      endTime: startTime
     }])
 
     // Reset state
@@ -118,6 +132,7 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
     setCurrentTool(null)
     setIsStreaming(true)
     streamingMessageIdRef.current = generateId()
+    streamingStartTimeRef.current = Date.now()
 
     await sendMessage(content)
   }, [sendMessage, onMessagesChange])
@@ -129,15 +144,19 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
     // Save partial message
     const content = streamingContentRef.current
     const messageId = streamingMessageIdRef.current
-    if (messageId && content) {
+    const startTime = streamingStartTimeRef.current
+    if (messageId && content && startTime) {
       onMessagesChange(prevMessages => [...prevMessages, {
         id: messageId,
         role: 'assistant',
-        content: content + '\n\n_(stopped)_'
+        content: content + '\n\n_(stopped)_',
+        startTime: startTime,
+        endTime: Date.now()
       }])
       setStreamingContent('')
       streamingContentRef.current = ''
       streamingMessageIdRef.current = null
+      streamingStartTimeRef.current = null
     }
   }, [disconnect, onMessagesChange])
 

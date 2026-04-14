@@ -11,6 +11,9 @@ export interface Message {
   role: 'user' | 'assistant'
   content: string
   isStreaming?: boolean
+  timestamp?: number
+  startTime?: number
+  endTime?: number
 }
 
 export interface ToolUse {

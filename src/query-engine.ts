@@ -16,6 +16,7 @@ import { createLogger } from './utils/logger.js';
 import { MemoryManager } from './memory.js';
 import { MemoryExtractor } from './memory-extractor.js';
 import { CompactManager, estimateTotalTokens } from './compact.js';
+import type { SessionStorage } from './session-storage.js';
 
 interface ToolUse {
   id: string;
@@ -33,6 +34,7 @@ export class QueryEngine {
   private memoryManager?: MemoryManager;
   private memoryExtractor?: MemoryExtractor;
   private compactManager?: CompactManager;
+  private sessionStorage?: SessionStorage;
   private enableAutoMemory: boolean;
   private enableAutoCompact: boolean;
   private apiKey: string;
@@ -84,6 +86,9 @@ export class QueryEngine {
     this.logger.info(
       `QueryEngine initialized with ${this.tools.length} tools: ${this.tools.map((t) => t.name).join(', ')}`
     );
+
+    // Store sessionStorage for LLM logging
+    this.sessionStorage = config.sessionStorage;
   }
 
   /**
@@ -118,7 +123,7 @@ export class QueryEngine {
 
     // Add user message to history
     if (userInput) {
-      messages.push({ role: 'user', content: userInput });
+      messages.push({ role: 'user', content: userInput, timestamp: Date.now() });
     }
 
     // Check and perform auto-compaction before processing
@@ -167,7 +172,7 @@ export class QueryEngine {
 
       try {
         // Call LLM with streaming
-        const stream = await this.callLLM(messages);
+        const stream = await this.callLLM(messages, sessionId);
 
         // Process stream
         currentText = '';
@@ -313,7 +318,10 @@ export class QueryEngine {
   /**
    * Call LLM with current messages
    */
-  private async callLLM(messages: Message[]): Promise<AsyncIterable<Anthropic.Messages.MessageStreamEvent>> {
+  private async callLLM(
+    messages: Message[],
+    sessionId: string
+  ): Promise<AsyncIterable<Anthropic.Messages.MessageStreamEvent>> {
     const toolsForAPI = this.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
@@ -324,7 +332,18 @@ export class QueryEngine {
 
     const systemPrompt = this.buildSystemPrompt();
 
-    return this.client.messages.create({
+    // Log LLM request
+    if (this.sessionStorage) {
+      this.sessionStorage.logLlmRequest(sessionId, {
+        model: this.model,
+        messages: messages,
+        tools: toolsForAPI,
+        system: systemPrompt,
+        max_tokens: 4096,
+      });
+    }
+
+    const response = await this.client.messages.create({
       model: this.model,
       messages: messages as Anthropic.Messages.MessageParam[],
       tools: toolsForAPI,
@@ -332,6 +351,17 @@ export class QueryEngine {
       stream: true,
       system: systemPrompt,
     });
+
+    // Log LLM response (for non-streaming we'd log here, but for streaming we log after completion)
+    // For streaming, we can log a placeholder that indicates streaming started
+    if (this.sessionStorage) {
+      this.sessionStorage.logLlmResponse(sessionId, {
+        status: 'streaming_started',
+        model: this.model,
+      });
+    }
+
+    return response;
   }
 
   /**

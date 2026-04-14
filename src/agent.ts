@@ -84,6 +84,7 @@ export class Agent {
       contextWindow: config.contextWindow,
       compactThresholdPct: config.compactThresholdPct,
       rootDir: this.rootDir,
+      sessionStorage: this.sessionStorage,
     });
 
     this.logger.info(`Agent '${this.name}' initialized`);
