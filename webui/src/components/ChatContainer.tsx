@@ -74,6 +74,7 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
       streamingMessageIdRef.current = null
     }
     setIsStreaming(false)
+    setCurrentTool(null) // Clear the tool card when message completes
   }, [onMessagesChange])
 
   const handleError = useCallback((error: Error) => {
