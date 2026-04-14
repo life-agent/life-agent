@@ -13,6 +13,7 @@ interface UseSSEOptions {
   onToolStart: (event: ContentBlockStartEvent) => void
   onToolResult: (event: ToolResultEvent) => void
   onMessageStop: () => void
+  onCompactComplete: (preTokens: number, postTokens: number) => void
   onError: (error: Error) => void
 }
 
@@ -80,6 +81,10 @@ export function useSSE(options: UseSSEOptions) {
             break
           case 'tool_result':
             options.onToolResult(event as ToolResultEvent)
+            break
+          case 'compact_complete':
+            const compactEvent = event as unknown as { preTokens: number; postTokens: number }
+            options.onCompactComplete(compactEvent.preTokens, compactEvent.postTokens)
             break
           case 'message_stop':
             console.log('[SSE] Message stop, closing connection')

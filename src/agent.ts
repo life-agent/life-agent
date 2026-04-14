@@ -10,10 +10,12 @@ import type { Tool, AgentConfig, Logger } from './types.js';
 import { createLogger } from './utils/logger.js';
 import { getAgentDataDir, getLifeAgentRootDir } from './utils/paths.js';
 import { createServer, type AgentServer } from './server.js';
+import { MemoryManager } from './memory.js';
 
 export { buildTool };
 export { getDefaultTools };
 export type { Tool, AgentConfig };
+export { MemoryManager };
 
 export class Agent {
   agentId: string;
@@ -32,6 +34,7 @@ export class Agent {
   logger: Logger;
   server?: AgentServer;
   private enableWebUI: boolean;
+  memoryManager?: MemoryManager;
 
   constructor(config: AgentConfig) {
     this.agentId = config.agentId;
@@ -59,7 +62,15 @@ export class Agent {
       logger: this.logger,
     });
 
-    // Initialize QueryEngine
+    // Initialize memory manager (for API access)
+    if (config.enableAutoMemory !== false) {
+      this.memoryManager = new MemoryManager({
+        rootDir: this.rootDir,
+        logger: this.logger,
+      });
+    }
+
+    // Initialize QueryEngine with memory and compact support
     this.queryEngine = new QueryEngine({
       apiKey: this.apiKey,
       model: this.model,
@@ -68,6 +79,11 @@ export class Agent {
       systemPrompt: config.systemPrompt,
       maxTurns: config.maxTurns || 50,
       logger: this.logger,
+      enableAutoMemory: config.enableAutoMemory,
+      enableAutoCompact: config.enableAutoCompact,
+      contextWindow: config.contextWindow,
+      compactThresholdPct: config.compactThresholdPct,
+      rootDir: this.rootDir,
     });
 
     this.logger.info(`Agent '${this.name}' initialized`);
@@ -76,6 +92,8 @@ export class Agent {
     this.logger.info(`  - Model: ${this.model}`);
     this.logger.info(`  - Base URL: ${this.baseUrl || 'default'}`);
     this.logger.info(`  - Tools: ${this.tools.map((t) => t.name).join(', ')}`);
+    this.logger.info(`  - Auto memory: ${config.enableAutoMemory !== false ? 'enabled' : 'disabled'}`);
+    this.logger.info(`  - Auto compact: ${config.enableAutoCompact !== false ? 'enabled' : 'disabled'}`);
 
     // Auto-start server if enabled
     if (config.autoStart !== false) {
@@ -161,5 +179,56 @@ export class Agent {
       messageCount: s.metadata.messageCount,
       updatedAt: s.updatedAt,
     }));
+  }
+
+  /**
+   * Save a memory
+   */
+  saveMemory(
+    name: string,
+    content: string,
+    memType: string = 'feedback',
+    description?: string
+  ): string {
+    if (!this.memoryManager) {
+      throw new Error('Memory manager is not enabled');
+    }
+    const path = this.memoryManager.saveMemory(name, content, memType, description);
+    this.logger.info(`Saved memory: ${name} -> ${path}`);
+    return path;
+  }
+
+  /**
+   * List all memories
+   */
+  listMemories(): { name: string; file: string; description: string }[] {
+    if (!this.memoryManager) {
+      return [];
+    }
+    return this.memoryManager.listMemories();
+  }
+
+  /**
+   * Get a memory's content
+   */
+  getMemory(name: string): string | null {
+    if (!this.memoryManager) {
+      return null;
+    }
+    return this.memoryManager.getMemoryContent(name);
+  }
+
+  /**
+   * Delete a memory
+   */
+  deleteMemory(name: string): boolean {
+    if (!this.memoryManager) {
+      return false;
+    }
+    const result = this.memoryManager.deleteMemory(name);
+    if (result) {
+      this.logger.info(`Deleted memory: ${name}`);
+    }
+    return result;
   }
 }

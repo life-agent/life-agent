@@ -29,6 +29,7 @@ export type SSEEventType =
   | 'content_block_stop'
   | 'message_stop'
   | 'tool_result'
+  | 'compact_complete'
   | 'error'
 
 export interface SSEEvent {
@@ -62,6 +63,12 @@ export interface ToolResultEvent extends SSEEvent {
 
 export interface MessageStopEvent extends SSEEvent {
   type: 'message_stop'
+}
+
+export interface CompactCompleteEvent extends SSEEvent {
+  type: 'compact_complete'
+  preTokens: number
+  postTokens: number
 }
 
 export interface ErrorEvent extends SSEEvent {

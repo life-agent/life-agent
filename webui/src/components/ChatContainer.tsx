@@ -16,6 +16,7 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
   const [streamingContent, setStreamingContent] = useState('')
   const [currentTool, setCurrentTool] = useState<ToolUse | null>(null)
   const [isStreaming, setIsStreaming] = useState(false)
+  const [compactInfo, setCompactInfo] = useState<{preTokens: number, postTokens: number} | null>(null)
   const streamingContentRef = useRef('')
   const streamingMessageIdRef = useRef<string | null>(null)
 
@@ -24,6 +25,7 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
     setStreamingContent('')
     setCurrentTool(null)
     setIsStreaming(false)
+    setCompactInfo(null)
     streamingContentRef.current = ''
     streamingMessageIdRef.current = null
   }, [session.id])
@@ -83,12 +85,22 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
     setCurrentTool(null)
   }, [])
 
+  const handleCompactComplete = useCallback((preTokens: number, postTokens: number) => {
+    console.log(`[Chat] Context compacted: ${preTokens} -> ${postTokens} tokens`)
+    setCompactInfo({ preTokens, postTokens })
+    // Clear after 5 seconds
+    setTimeout(() => {
+      setCompactInfo(null)
+    }, 5000)
+  }, [])
+
   const { sendMessage, disconnect } = useSSE({
     sessionId: session.id,
     onDelta: handleDelta,
     onToolStart: handleToolStart,
     onToolResult: handleToolResult,
     onMessageStop: handleMessageStop,
+    onCompactComplete: handleCompactComplete,
     onError: handleError,
   })
 
@@ -137,6 +149,14 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
         isStreaming={isStreaming}
         currentTool={currentTool}
       />
+
+      {/* Compact indicator */}
+      {compactInfo && (
+        <div className="flex items-center justify-center gap-2 text-xs text-gray-500 py-2">
+          <span className="inline-block w-2 h-2 rounded-full bg-yellow-500 animate-pulse"></span>
+          <span>Context compacted: {compactInfo.preTokens.toLocaleString()} → {compactInfo.postTokens.toLocaleString()} tokens</span>
+        </div>
+      )}
 
       <InputArea
         onSend={handleSendMessage}

@@ -69,6 +69,12 @@ export interface MessageStopEvent {
   type: 'message_stop';
 }
 
+export interface CompactCompleteEvent {
+  type: 'compact_complete';
+  preTokens: number;
+  postTokens: number;
+}
+
 export interface ErrorEvent {
   type: 'error';
   error: string;
@@ -80,6 +86,7 @@ export type SSEEvent =
   | ContentBlockStartEvent
   | ToolResultEvent
   | MessageStopEvent
+  | CompactCompleteEvent
   | ErrorEvent;
 
 // ============================================================================
@@ -183,6 +190,14 @@ export interface AgentConfig {
   systemPrompt?: string;
   /** Max turns per query (default: 50) */
   maxTurns?: number;
+  /** Enable automatic memory injection (default: true) */
+  enableAutoMemory?: boolean;
+  /** Enable automatic context compaction (default: true) */
+  enableAutoCompact?: boolean;
+  /** Context window size in tokens (default: 128000) */
+  contextWindow?: number;
+  /** Compaction threshold percentage (default: 70) */
+  compactThresholdPct?: number;
 }
 
 // ============================================================================
@@ -197,6 +212,11 @@ export interface QueryEngineConfig {
   systemPrompt?: string;
   maxTurns: number;
   logger?: Logger;
+  enableAutoMemory?: boolean;
+  enableAutoCompact?: boolean;
+  contextWindow?: number;
+  compactThresholdPct?: number;
+  rootDir?: string;
 }
 
 // ============================================================================

@@ -13,6 +13,9 @@ import type {
   QueryEngineConfig,
 } from './types.js';
 import { createLogger } from './utils/logger.js';
+import { MemoryManager } from './memory.js';
+import { MemoryExtractor } from './memory-extractor.js';
+import { CompactManager, estimateTotalTokens } from './compact.js';
 
 interface ToolUse {
   id: string;
@@ -27,21 +30,77 @@ export class QueryEngine {
   private systemPrompt: string;
   private maxTurns: number;
   private logger: Logger;
+  private memoryManager?: MemoryManager;
+  private memoryExtractor?: MemoryExtractor;
+  private compactManager?: CompactManager;
+  private enableAutoMemory: boolean;
+  private enableAutoCompact: boolean;
+  private apiKey: string;
+  private baseUrl?: string;
 
   constructor(config: QueryEngineConfig) {
     this.client = new Anthropic({
       apiKey: config.apiKey,
       baseURL: config.baseUrl,
     });
+    this.apiKey = config.apiKey;
+    this.baseUrl = config.baseUrl;
     this.model = config.model;
     this.tools = config.tools;
     this.systemPrompt = config.systemPrompt || 'You are a helpful assistant.';
     this.maxTurns = config.maxTurns || 50;
     this.logger = config.logger || createLogger('QueryEngine');
+    this.enableAutoMemory = config.enableAutoMemory !== false;
+    this.enableAutoCompact = config.enableAutoCompact !== false;
+
+    // Initialize memory manager
+    if (this.enableAutoMemory && config.rootDir) {
+      this.memoryManager = new MemoryManager({
+        rootDir: config.rootDir,
+        logger: this.logger,
+      });
+      this.logger.info('Memory manager initialized for auto-injection');
+
+      // Initialize memory extractor
+      this.memoryExtractor = new MemoryExtractor({
+        apiKey: this.apiKey,
+        model: this.model,
+        baseUrl: this.baseUrl,
+        memoryManager: this.memoryManager,
+        logger: this.logger,
+      });
+      this.logger.info('Memory extractor initialized');
+    }
+
+    // Initialize compact manager
+    if (this.enableAutoCompact) {
+      this.compactManager = new CompactManager({
+        contextWindow: config.contextWindow,
+        compactThresholdPct: config.compactThresholdPct,
+        logger: this.logger,
+      });
+    }
 
     this.logger.info(
       `QueryEngine initialized with ${this.tools.length} tools: ${this.tools.map((t) => t.name).join(', ')}`
     );
+  }
+
+  /**
+   * Build system prompt with memory injection
+   */
+  private buildSystemPrompt(): string {
+    let prompt = this.systemPrompt;
+
+    // Inject memory if available
+    if (this.memoryManager) {
+      const memoryText = this.memoryManager.getInjectionText();
+      if (memoryText) {
+        prompt += memoryText;
+      }
+    }
+
+    return prompt;
   }
 
   /**
@@ -60,6 +119,30 @@ export class QueryEngine {
     // Add user message to history
     if (userInput) {
       messages.push({ role: 'user', content: userInput });
+    }
+
+    // Check and perform auto-compaction before processing
+    if (this.compactManager) {
+      const currentTokens = estimateTotalTokens(messages);
+      this.logger.info(`Checking auto-compact: ${messages.length} messages, ~${currentTokens} tokens`);
+
+      const compactResult = await this.compactManager.compactIfNeeded(messages);
+      if (compactResult) {
+        // Replace messages with compacted version
+        messages.length = 0;
+        messages.push(...compactResult.messages);
+
+        this.logger.info(`Auto-compact complete: ${compactResult.preCompactCount} -> ${compactResult.postCompactCount} tokens`);
+
+        // Notify client about compaction
+        const compactEvent: SSEEvent = {
+          type: 'compact_complete',
+          preTokens: compactResult.preCompactCount,
+          postTokens: compactResult.postCompactCount,
+        };
+        yield compactEvent;
+        await streamEvent(compactEvent);
+      }
     }
 
     // Track tool uses for this turn
@@ -196,8 +279,8 @@ export class QueryEngine {
 
         // Done
         break;
-      } catch (error) {
-        this.logger.error(error, 'LLM call failed');
+      } catch (error: unknown) {
+        this.logger.error('LLM call failed', error);
         const errorEvent: SSEEvent = {
           type: 'error',
           error: error instanceof Error ? error.message : String(error),
@@ -216,6 +299,15 @@ export class QueryEngine {
     const stopEvent: SSEEvent = { type: 'message_stop' };
     yield stopEvent;
     await streamEvent(stopEvent);
+
+    // Trigger memory extraction (fire-and-forget)
+    if (this.memoryExtractor) {
+      this.logger.debug('Triggering memory extraction');
+      // Run in background without awaiting
+      this.memoryExtractor.extract(messages, sessionId).catch((error) => {
+        this.logger.error('Memory extraction failed:', error);
+      });
+    }
   }
 
   /**
@@ -230,13 +322,15 @@ export class QueryEngine {
 
     this.logger.debug(`Calling LLM with ${messages.length} messages`);
 
+    const systemPrompt = this.buildSystemPrompt();
+
     return this.client.messages.create({
       model: this.model,
       messages: messages as Anthropic.Messages.MessageParam[],
       tools: toolsForAPI,
       max_tokens: 4096,
       stream: true,
-      system: this.systemPrompt,
+      system: systemPrompt,
     });
   }
 
@@ -302,5 +396,19 @@ export class QueryEngine {
 
       return errorResult;
     }
+  }
+
+  /**
+   * Get memory manager (for external access)
+   */
+  getMemoryManager(): MemoryManager | undefined {
+    return this.memoryManager;
+  }
+
+  /**
+   * Get compact manager (for external access)
+   */
+  getCompactManager(): CompactManager | undefined {
+    return this.compactManager;
   }
 }
