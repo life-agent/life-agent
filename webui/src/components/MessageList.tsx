@@ -24,11 +24,11 @@ export function MessageList({ messages, streamingContent, isStreaming, currentTo
       ref={scrollContainerRef}
       className="flex-1 overflow-y-auto p-4 space-y-4"
     >
-      {messages.map((message) => (
+      {messages.map((message, index) => (
         <MessageItem
           key={message.id}
           message={message}
-          currentTool={message.role === 'assistant' ? currentTool : null}
+          currentTool={index === messages.length - 1 && message.role === 'assistant' ? currentTool : null}
         />
       ))}
 
