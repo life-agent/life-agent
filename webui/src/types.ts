@@ -1,0 +1,70 @@
+// Types for Life Agent WebUI
+
+export interface Session {
+  id: string
+  name?: string
+  createdAt?: number
+}
+
+export interface Message {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  isStreaming?: boolean
+}
+
+export interface ToolUse {
+  name: string
+  input: Record<string, unknown>
+  status: 'pending' | 'executing' | 'completed'
+  result?: string
+  duration?: number
+}
+
+// SSE Event Types
+export type SSEEventType =
+  | 'message_start'
+  | 'content_block_start'
+  | 'content_block_delta'
+  | 'content_block_stop'
+  | 'message_stop'
+  | 'tool_result'
+  | 'error'
+
+export interface SSEEvent {
+  type: SSEEventType
+}
+
+export interface ContentBlockDeltaEvent extends SSEEvent {
+  type: 'content_block_delta'
+  delta: {
+    type: 'text'
+    text: string
+  }
+}
+
+export interface ContentBlockStartEvent extends SSEEvent {
+  type: 'content_block_start'
+  content_block: {
+    type: 'tool_use'
+    id: string
+    name: string
+    input: Record<string, unknown>
+  }
+}
+
+export interface ToolResultEvent extends SSEEvent {
+  type: 'tool_result'
+  tool_use_id: string
+  content: Record<string, unknown>
+  duration?: number
+}
+
+export interface MessageStopEvent extends SSEEvent {
+  type: 'message_stop'
+}
+
+export interface ErrorEvent extends SSEEvent {
+  type: 'error'
+  error: string
+}

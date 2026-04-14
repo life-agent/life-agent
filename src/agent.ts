@@ -1,0 +1,166 @@
+/**
+ * Agent - Main entry point
+ * Reference: shenbi-agent-sdk agent.py
+ */
+
+import { QueryEngine } from './query-engine.js';
+import { Session } from './session.js';
+import { createSessionStorage, type SessionStorage } from './session-storage.js';
+import { getDefaultTools, buildTool } from './tools/index.js';
+import type { Tool, AgentConfig, Logger } from './types.js';
+import { createLogger } from './utils/logger.js';
+import { getAgentDataDir, getLifeAgentRootDir } from './utils/paths.js';
+import { createServer, type AgentServer } from './server.js';
+
+export { buildTool };
+export { getDefaultTools };
+export type { Tool, AgentConfig };
+
+export class Agent {
+  agentId: string;
+  name: string;
+  apiKey: string;
+  baseUrl?: string;
+  model: string;
+  port: number;
+  host: string;
+  rootDir: string;
+  dataDir: string;
+  tools: Tool[];
+  queryEngine: QueryEngine;
+  sessionStorage: SessionStorage;
+  sessions: Map<string, Session> = new Map();
+  logger: Logger;
+  server?: AgentServer;
+  private enableWebUI: boolean;
+
+  constructor(config: AgentConfig) {
+    this.agentId = config.agentId;
+    this.name = config.name || config.agentId;
+    this.apiKey = config.apiKey;
+    this.baseUrl = config.baseUrl;
+    this.model = config.model || 'claude-sonnet-4-6';
+    this.port = config.port || 8000;
+    this.host = config.host || '0.0.0.0';
+    this.rootDir = config.rootDir || getLifeAgentRootDir();
+    this.dataDir = getAgentDataDir(config.agentId);
+    this.enableWebUI = config.enableWebUI !== false;
+
+    // Create logger
+    this.logger = createLogger(`Agent:${this.agentId}`);
+
+    // Combine default and custom tools
+    const defaultTools = getDefaultTools();
+    this.tools = [...defaultTools, ...(config.tools || [])];
+
+    // Initialize session storage
+    this.sessionStorage = createSessionStorage({
+      agentId: this.agentId,
+      rootDir: this.rootDir,
+      logger: this.logger,
+    });
+
+    // Initialize QueryEngine
+    this.queryEngine = new QueryEngine({
+      apiKey: this.apiKey,
+      model: this.model,
+      baseUrl: this.baseUrl,
+      tools: this.tools,
+      systemPrompt: config.systemPrompt,
+      maxTurns: config.maxTurns || 50,
+      logger: this.logger,
+    });
+
+    this.logger.info(`Agent '${this.name}' initialized`);
+    this.logger.info(`  - Agent ID: ${this.agentId}`);
+    this.logger.info(`  - Data directory: ${this.dataDir}`);
+    this.logger.info(`  - Model: ${this.model}`);
+    this.logger.info(`  - Base URL: ${this.baseUrl || 'default'}`);
+    this.logger.info(`  - Tools: ${this.tools.map((t) => t.name).join(', ')}`);
+
+    // Auto-start server if enabled
+    if (config.autoStart !== false) {
+      this.start();
+    }
+  }
+
+  /**
+   * Start HTTP server
+   */
+  start(): void {
+    if (this.server) {
+      this.logger.warn('Server already started');
+      return;
+    }
+
+    this.server = createServer({
+      agent: this,
+      port: this.port,
+      host: this.host,
+      enableWebUI: this.enableWebUI,
+      logger: this.logger,
+    });
+
+    this.logger.info(`WebUI: http://${this.host}:${this.port}/`);
+    this.logger.info(`API: http://${this.host}:${this.port}/api`);
+  }
+
+  /**
+   * Stop HTTP server
+   */
+  stop(): void {
+    if (this.server) {
+      this.server.stop();
+      this.server = undefined;
+      this.logger.info('Server stopped');
+    }
+  }
+
+  /**
+   * Get or create a session
+   */
+  getSession(sessionId: string): Session {
+    // Check cache
+    if (this.sessions.has(sessionId)) {
+      return this.sessions.get(sessionId)!;
+    }
+
+    // Try to load from storage
+    const stored = this.sessionStorage.loadSession(sessionId);
+    if (stored) {
+      const session = new Session({
+        id: sessionId,
+        agentId: this.agentId,
+        queryEngine: this.queryEngine,
+        sessionStorage: this.sessionStorage,
+        initialMessages: stored.messages,
+        metadata: stored.metadata,
+        logger: this.logger,
+      });
+      this.sessions.set(sessionId, session);
+      return session;
+    }
+
+    // Create new session
+    const session = new Session({
+      id: sessionId,
+      agentId: this.agentId,
+      queryEngine: this.queryEngine,
+      sessionStorage: this.sessionStorage,
+      logger: this.logger,
+    });
+    this.sessions.set(sessionId, session);
+    return session;
+  }
+
+  /**
+   * List all sessions
+   */
+  listSessions(): { id: string; messageCount: number; updatedAt: number }[] {
+    return this.sessionStorage.listSessions().map((s) => ({
+      id: s.id,
+      messageCount: s.metadata.messageCount,
+      updatedAt: s.updatedAt,
+    }));
+  }
+}
