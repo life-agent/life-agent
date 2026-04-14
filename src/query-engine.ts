@@ -39,6 +39,7 @@ export class QueryEngine {
   private enableAutoCompact: boolean;
   private apiKey: string;
   private baseUrl?: string;
+  private maxTokens: number;
 
   constructor(config: QueryEngineConfig) {
     this.client = new Anthropic({
@@ -51,6 +52,7 @@ export class QueryEngine {
     this.tools = config.tools;
     this.systemPrompt = config.systemPrompt || 'You are a helpful assistant.';
     this.maxTurns = config.maxTurns || 50;
+    this.maxTokens = config.maxTokens || 8192;
     this.logger = config.logger || createLogger('QueryEngine');
     this.enableAutoMemory = config.enableAutoMemory !== false;
     this.enableAutoCompact = config.enableAutoCompact !== false;
@@ -249,6 +251,14 @@ export class QueryEngine {
             content: assistantContent,
           });
 
+          // Log LLM response with tool uses
+          if (this.sessionStorage) {
+            this.sessionStorage.logLlmResponse(sessionId, {
+              role: 'assistant',
+              content: assistantContent,
+            });
+          }
+
           // Execute tools
           for (const toolUse of toolUses) {
             const result = await this.executeTool(toolUse, sessionId, agentDataDir, streamEvent);
@@ -280,6 +290,14 @@ export class QueryEngine {
             role: 'assistant',
             content: currentText,
           });
+
+          // Log LLM response with text content
+          if (this.sessionStorage) {
+            this.sessionStorage.logLlmResponse(sessionId, {
+              role: 'assistant',
+              content: currentText,
+            });
+          }
         }
 
         // Done
@@ -339,7 +357,7 @@ export class QueryEngine {
         messages: messages,
         tools: toolsForAPI,
         system: systemPrompt,
-        max_tokens: 4096,
+        max_tokens: this.maxTokens,
       });
     }
 
@@ -347,19 +365,10 @@ export class QueryEngine {
       model: this.model,
       messages: messages as Anthropic.Messages.MessageParam[],
       tools: toolsForAPI,
-      max_tokens: 4096,
+      max_tokens: this.maxTokens,
       stream: true,
       system: systemPrompt,
     });
-
-    // Log LLM response (for non-streaming we'd log here, but for streaming we log after completion)
-    // For streaming, we can log a placeholder that indicates streaming started
-    if (this.sessionStorage) {
-      this.sessionStorage.logLlmResponse(sessionId, {
-        status: 'streaming_started',
-        model: this.model,
-      });
-    }
 
     return response;
   }

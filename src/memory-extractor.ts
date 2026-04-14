@@ -129,7 +129,7 @@ export class MemoryExtractor {
         response = await this.client.messages.create({
           model: this.model,
           messages: [{ role: 'user', content: prompt }],
-          max_tokens: 4096,
+          max_tokens: 8192,
         });
       } catch (error) {
         this.logger.warn('LLM call failed for memory extraction:', error);

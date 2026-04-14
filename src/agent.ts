@@ -78,6 +78,7 @@ export class Agent {
       tools: this.tools,
       systemPrompt: config.systemPrompt,
       maxTurns: config.maxTurns || 50,
+      maxTokens: config.maxTokens,
       logger: this.logger,
       enableAutoMemory: config.enableAutoMemory,
       enableAutoCompact: config.enableAutoCompact,
@@ -92,6 +93,7 @@ export class Agent {
     this.logger.info(`  - Data directory: ${this.dataDir}`);
     this.logger.info(`  - Model: ${this.model}`);
     this.logger.info(`  - Base URL: ${this.baseUrl || 'default'}`);
+    this.logger.info(`  - Max tokens: ${config.maxTokens || 8192}`);
     this.logger.info(`  - Tools: ${this.tools.map((t) => t.name).join(', ')}`);
     this.logger.info(`  - Auto memory: ${config.enableAutoMemory !== false ? 'enabled' : 'disabled'}`);
     this.logger.info(`  - Auto compact: ${config.enableAutoCompact !== false ? 'enabled' : 'disabled'}`);

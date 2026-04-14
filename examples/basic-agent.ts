@@ -44,6 +44,7 @@ const agent = new Agent({
   apiKey: process.env.API_KEY || '',
   baseUrl: process.env.BASE_URL,
   model: process.env.MODEL || 'claude-sonnet-4-6',
+  maxTokens: parseInt(process.env.MAX_TOKENS || '8192', 10),
   port: 8000,
   tools: [...getDefaultTools(), CrawlerTool],
 });
