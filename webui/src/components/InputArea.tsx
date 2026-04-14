@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useCallback, useEffect } from 'react'
 import { Send, Square } from 'lucide-react'
 
 interface InputAreaProps {
@@ -10,6 +10,16 @@ interface InputAreaProps {
 export function InputArea({ onSend, onAbort, isStreaming }: InputAreaProps) {
   const [content, setContent] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const prevStreamingRef = useRef(isStreaming)
+
+  // Focus textarea when streaming completes
+  useEffect(() => {
+    if (prevStreamingRef.current && !isStreaming) {
+      // Streaming just finished, focus the textarea
+      textareaRef.current?.focus()
+    }
+    prevStreamingRef.current = isStreaming
+  }, [isStreaming])
 
   const handleSend = useCallback(() => {
     if (!content.trim() || isStreaming) return
