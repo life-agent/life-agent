@@ -98,6 +98,10 @@ export class QueryEngine {
         contextWindow: config.contextWindow,
         compactThresholdPct: config.compactThresholdPct,
         logger: this.logger,
+        apiKey: this.apiKey,
+        model: this.model,
+        baseUrl: this.baseUrl,
+        sessionMemoryManager: this.sessionMemoryManager,
       });
     }
 
@@ -266,8 +270,8 @@ export class QueryEngine {
         // Check if there are tool uses
         if (toolUses.length > 0) {
           // Add assistant message with tool uses
-          const assistantContent: Message['content'] = toolUses.map((toolUse) => ({
-            type: 'tool_use',
+          const toolUseBlocks = toolUses.map((toolUse) => ({
+            type: 'tool_use' as const,
             id: toolUse.id,
             name: toolUse.name,
             input: toolUse.input,
@@ -275,14 +279,14 @@ export class QueryEngine {
 
           messages.push({
             role: 'assistant',
-            content: assistantContent,
+            content: toolUseBlocks,
           });
 
           // Log LLM response with tool uses
           if (this.sessionStorage) {
             this.sessionStorage.logLlmResponse(sessionId, {
               role: 'assistant',
-              content: assistantContent,
+              content: toolUseBlocks,
             });
           }
 

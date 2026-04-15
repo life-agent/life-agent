@@ -271,9 +271,14 @@ export class SessionMemoryManager {
       const role = msg.role;
       let content: string;
 
+      // Skip compact boundary messages
+      if (role === 'system') {
+        continue;
+      }
+
       if (typeof msg.content === 'string') {
         content = msg.content;
-      } else {
+      } else if (Array.isArray(msg.content)) {
         const texts: string[] = [];
         for (const block of msg.content) {
           if (block.type === 'text') {
@@ -288,6 +293,8 @@ export class SessionMemoryManager {
           }
         }
         content = texts.join(' ');
+      } else {
+        content = JSON.stringify(msg.content);
       }
 
       conversation.push(`${role.toUpperCase()}: ${content.slice(0, 1000)}`);

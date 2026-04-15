@@ -80,13 +80,36 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
 
         // Remaining lines are messages
         const messages: Message[] = [];
+        let lastBoundaryIndex = -1;
+
         for (let i = 1; i < lines.length; i++) {
           try {
             const msg = JSON.parse(lines[i]) as Message;
+
+            // Check if this is a compact boundary message
+            if (msg.role === 'system' && 'type' in msg && msg.type === 'compact_boundary') {
+              lastBoundaryIndex = i;
+            }
+
             messages.push(msg);
           } catch (e) {
             logger?.warn(`Failed to parse message line ${i} in session ${sessionId}`);
           }
+        }
+
+        // If there's a boundary, only keep messages from the last boundary onwards
+        let filteredMessages = messages;
+        if (lastBoundaryIndex >= 0) {
+          // Find the position in messages array (accounting for skipped lines)
+          let boundaryPosition = 0;
+          for (let i = 0; i < messages.length; i++) {
+            const msg = messages[i];
+            if (msg.role === 'system' && 'type' in msg && msg.type === 'compact_boundary') {
+              boundaryPosition = i;
+            }
+          }
+          filteredMessages = messages.slice(boundaryPosition);
+          logger?.debug(`Found compact boundary at position ${boundaryPosition}, filtering messages`);
         }
 
         const session: Session = {
@@ -94,14 +117,14 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
           agentId,
           createdAt: metadata.createdAt,
           updatedAt: metadata.updatedAt,
-          messages,
+          messages: filteredMessages,
           metadata: {
-            messageCount: metadata.messageCount ?? messages.length,
+            messageCount: metadata.messageCount ?? filteredMessages.length,
             fileRegistry: metadata.fileRegistry ?? {},
           },
         };
 
-        logger?.debug(`Loaded session ${sessionId} with ${messages.length} messages`);
+        logger?.debug(`Loaded session ${sessionId} with ${filteredMessages.length} messages (after filtering)`);
         return session;
       } catch (error) {
         logger?.error(`Failed to load session ${sessionId}:`, error);

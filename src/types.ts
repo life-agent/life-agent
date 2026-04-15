@@ -39,7 +39,16 @@ export interface AssistantMessage {
   timestamp?: number;
 }
 
-export type Message = UserMessage | AssistantMessage;
+export interface CompactBoundaryMessage {
+  role: 'system';
+  content: string;
+  type: 'compact_boundary';
+  compactType: 'auto' | 'manual';
+  preCompactTokens: number;
+  timestamp?: number;
+}
+
+export type Message = UserMessage | AssistantMessage | CompactBoundaryMessage;
 
 // ============================================================================
 // SSE Event Types (for streaming to WebUI)
