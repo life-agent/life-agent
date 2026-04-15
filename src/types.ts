@@ -227,6 +227,7 @@ export interface QueryEngineConfig {
   rootDir?: string;
   sessionStorage?: SessionStorage;
   maxTokens?: number;
+  agentId: string;
 }
 
 // ============================================================================

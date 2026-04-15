@@ -28,13 +28,13 @@
 ## 写入机制
 
 每次对话结束后，MemoryExtractor 分析对话，LLM 判断每条记忆的 `scope`：
-- `scope: shared` → 写入 `memory/`（所有 Session 可见）
-- `scope: session-{id}` → 写入 `memory/sessions/{id}/`（仅该 Session 可见）
+- `scope: shared` → 写入 `~/.life/agents/{agentId}/memory/`（所有 Session 可见）
+- `scope: session` → 写入 `~/.life/agents/{agentId}/sessions/{sessionId}/memory/`（仅该 Session 可见）
 
 ## 读取机制
 
 注入 System Prompt 时：
-1. 加载所有共享记忆
-2. 加载当前 Session 的独享记忆
+1. 加载共享记忆（`~/.life/agents/{agentId}/memory/MEMORY.md`）
+2. 加载当前 Session 的独享记忆（`~/.life/agents/{agentId}/sessions/{sessionId}/memory/MEMORY.md`）
 3. 在 `<memory>` 块中标注每条记忆的来源 scope
 4. 同时注入当前 Session ID，让 LLM 知晓自身身份

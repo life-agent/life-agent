@@ -40,6 +40,7 @@ export class QueryEngine {
   private apiKey: string;
   private baseUrl?: string;
   private maxTokens: number;
+  private agentId: string;
 
   constructor(config: QueryEngineConfig) {
     this.client = new Anthropic({
@@ -56,11 +57,13 @@ export class QueryEngine {
     this.logger = config.logger || createLogger('QueryEngine');
     this.enableAutoMemory = config.enableAutoMemory !== false;
     this.enableAutoCompact = config.enableAutoCompact !== false;
+    this.agentId = config.agentId;
 
     // Initialize memory manager
     if (this.enableAutoMemory && config.rootDir) {
       this.memoryManager = new MemoryManager({
         rootDir: config.rootDir,
+        agentId: this.agentId,
         logger: this.logger,
       });
       this.logger.info('Memory manager initialized for auto-injection');
@@ -103,7 +106,13 @@ export class QueryEngine {
     if (this.memoryManager) {
       const memoryText = this.memoryManager.getInjectionText();
       if (memoryText) {
-        prompt += memoryText;
+        prompt += '\n\n' + memoryText;
+      }
+
+      // Inject current session ID info
+      const currentSessionId = this.memoryManager['sessionId']; // Access private field
+      if (currentSessionId) {
+        prompt += `\n\n<current_session>\nCurrent Session ID: ${currentSessionId}\n</current_session>`;
       }
     }
 
@@ -122,6 +131,11 @@ export class QueryEngine {
     streamEvent: (event: SSEEvent) => Promise<void>
   ): AsyncGenerator<SSEEvent, void, unknown> {
     this.logger.info(`Submitting user input: ${userInput.slice(0, 50)}...`);
+
+    // Set current session for memory manager
+    if (this.memoryManager) {
+      this.memoryManager.setSessionId(sessionId);
+    }
 
     // Add user message to history
     if (userInput) {

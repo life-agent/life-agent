@@ -13,10 +13,11 @@ import { createLogger } from './utils/logger.js';
 const EXTRACTION_PROMPT = `You are a memory extraction assistant. Analyze the conversation history and extract any information worth remembering for future interactions.
 
 Guidelines for what to remember:
-1. User preferences (coding style, communication preferences, workflow)
-2. Important context (project setup, environment details, constraints)
-3. Feedback given (things the user explicitly said to remember or correct)
-4. Reference information (links, commands, configurations used)
+1. User preferences (coding style, communication preferences, workflow) - SHARED
+2. Important context (project setup, environment details, constraints) - SHARED or SESSION based on scope
+3. Feedback given (things the user explicitly said to remember or correct) - SHARED
+4. Reference information (links, commands, configurations used) - SHARED
+5. Session-specific secrets or confidential information - SESSION
 
 Guidelines for what NOT to remember:
 1. Transient information (temporary debugging, one-off questions)
@@ -24,12 +25,17 @@ Guidelines for what NOT to remember:
 3. Specific file contents (use file reading for that)
 4. Vague or unclear information
 
+Scope rules:
+- "shared": Information that should be available to ALL sessions (agent identity, user preferences, general knowledge)
+- "session": Information that should ONLY be available to THIS session (secrets, project-specific details that shouldn't leak)
+
 Format your response as JSON with the following structure:
 {
     "memories": [
         {
             "name": "short_identifier_snake_case",
             "type": "user|feedback|project|reference",
+            "scope": "shared|session",
             "content": "Detailed memory content..."
         }
     ]
@@ -37,7 +43,7 @@ Format your response as JSON with the following structure:
 
 If nothing is worth remembering, return {"memories": []}.
 
-Conversation to analyze:`;
+Conversation to analyze:`;;
 
 export interface MemoryExtractorOptions {
   apiKey: string;
@@ -50,6 +56,7 @@ export interface MemoryExtractorOptions {
 export interface ExtractedMemory {
   name: string;
   type: 'user' | 'feedback' | 'project' | 'reference';
+  scope: 'shared' | 'session';
   content: string;
 }
 
@@ -155,6 +162,7 @@ export class MemoryExtractor {
           const name = mem.name?.trim();
           const content = mem.content?.trim();
           const memType = mem.type || 'feedback';
+          const scope = mem.scope || 'shared';
 
           if (!name || !content) {
             continue;
@@ -163,9 +171,9 @@ export class MemoryExtractor {
           // Sanitize name (snake_case)
           const sanitizedName = this.sanitizeName(name);
 
-          this.memoryManager.saveMemory(sanitizedName, content, memType, content.slice(0, 100));
+          this.memoryManager.saveMemory(sanitizedName, content, memType, content.slice(0, 100), scope);
           savedCount++;
-          this.logger.info(`Saved memory: ${sanitizedName}`);
+          this.logger.info(`Saved ${scope} memory: ${sanitizedName}`);
         } catch (error) {
           this.logger.warn('Failed to save memory:', error);
         }

@@ -68,6 +68,7 @@ export class Agent {
     if (config.enableAutoMemory !== false) {
       this.memoryManager = new MemoryManager({
         rootDir: this.rootDir,
+        agentId: this.agentId,
         logger: this.logger,
       });
     }
@@ -88,6 +89,7 @@ export class Agent {
       compactThresholdPct: config.compactThresholdPct,
       rootDir: this.rootDir,
       sessionStorage: this.sessionStorage,
+      agentId: this.agentId,
     });
 
     this.logger.info(`Agent '${this.name}' initialized`);

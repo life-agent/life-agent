@@ -1,15 +1,18 @@
 /**
- * Memory Manager - Claude Code style automatic injection memory system
+ * Memory Manager - Two-level memory system (shared + session-private)
  *
  * Features:
- * 1. Auto-load MEMORY.md from cwd upwards
- * 2. Truncate to maxLines/maxBytes
- * 3. Inject into System Prompt
- * 4. Two-step save: topic file + MEMORY.md index
+ * 1. Agent isolation - each agent has its own memory space
+ * 2. Two-level memory:
+ *    - Shared: ~/.life/agents/{agentId}/memory/ (all sessions can access)
+ *    - Session-private: ~/.life/agents/{agentId}/sessions/{sessionId}/memory/ (only this session)
+ * 3. Auto-load MEMORY.md from both levels
+ * 4. Truncate to maxLines/maxBytes
+ * 5. Inject into System Prompt with scope annotations
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'fs';
-import { dirname, join, resolve } from 'path';
+import { dirname, join } from 'path';
 import type { Logger } from './types.js';
 
 export interface Memory {
@@ -17,10 +20,13 @@ export interface Memory {
   file: string;
   description: string;
   memoryDir: string;
+  scope: 'shared' | 'session';
 }
 
 export interface MemoryManagerOptions {
   rootDir: string;
+  agentId: string;
+  sessionId?: string;
   maxLines?: number;
   maxBytes?: number;
   logger?: Logger;
@@ -28,100 +34,135 @@ export interface MemoryManagerOptions {
 
 export class MemoryManager {
   private rootDir: string;
+  private agentId: string;
+  private sessionId?: string;
   private maxLines: number;
   private maxBytes: number;
   private logger?: Logger;
-  private memoryDirs: string[] = [];
+  private sharedMemoryDir: string;
+  private sessionMemoryDir?: string;
 
   constructor(options: MemoryManagerOptions) {
     this.rootDir = options.rootDir;
+    this.agentId = options.agentId;
+    this.sessionId = options.sessionId;
     this.maxLines = options.maxLines ?? 200;
     this.maxBytes = options.maxBytes ?? 25000;
     this.logger = options.logger;
 
-    // Find memory directories from cwd upwards
-    this.memoryDirs = this.findMemoryDirs(process.cwd());
-    this.logger?.info(`MemoryManager initialized with ${this.memoryDirs.length} directories`);
+    // Set up shared memory directory (always available)
+    this.sharedMemoryDir = join(this.rootDir, 'agents', this.agentId, 'memory');
+
+    // Set up session memory directory if sessionId provided
+    this.updateSessionMemoryDir();
+
+    // Ensure shared memory directory exists
+    if (!existsSync(this.sharedMemoryDir)) {
+      mkdirSync(this.sharedMemoryDir, { recursive: true });
+    }
+
+    this.logger?.info(`MemoryManager initialized for agent ${this.agentId}`);
   }
 
   /**
-   * Find all memory directories from cwd upwards
+   * Update the current session ID
+   * Call this when switching sessions
    */
-  private findMemoryDirs(cwd: string): string[] {
-    const dirs: string[] = [];
-    let current = resolve(cwd);
-    const rootDir = resolve(this.rootDir);
+  setSessionId(sessionId: string | undefined): void {
+    this.sessionId = sessionId;
+    this.updateSessionMemoryDir();
+    this.logger?.info(`Session memory updated: ${sessionId || 'none'}`);
+  }
 
-    while (true) {
-      const memoryDir = join(current, '.life', 'memory');
-      if (existsSync(memoryDir)) {
-        dirs.push(memoryDir);
-        this.logger?.debug(`Found memory directory: ${memoryDir}`);
+  /**
+   * Update session memory directory based on current sessionId
+   */
+  private updateSessionMemoryDir(): void {
+    if (this.sessionId) {
+      this.sessionMemoryDir = join(this.rootDir, 'agents', this.agentId, 'sessions', this.sessionId, 'memory');
+      // Ensure session memory directory exists
+      if (!existsSync(this.sessionMemoryDir)) {
+        mkdirSync(this.sessionMemoryDir, { recursive: true });
       }
-
-      // Stop at root
-      if (current === rootDir || current === dirname(current)) {
-        break;
-      }
-      current = dirname(current);
+    } else {
+      this.sessionMemoryDir = undefined;
     }
-
-    return dirs;
   }
 
   /**
    * Load memory content for System Prompt injection
+   * Loads both shared and session-private memories
+   * @param sessionId Optional session ID to load private memories for (defaults to current session)
    */
-  loadForPrompt(): string {
-    if (this.memoryDirs.length === 0) {
+  loadForPrompt(sessionId?: string): string {
+    const parts: string[] = [];
+
+    // Load shared memories
+    const sharedContent = this.loadMemoryFromDir(this.sharedMemoryDir, 'shared');
+    if (sharedContent) {
+      parts.push(`## Shared Memories (all sessions)\n${sharedContent}`);
+    }
+
+    // Determine which session memory to load
+    const targetSessionDir = sessionId
+      ? join(this.rootDir, 'agents', this.agentId, 'sessions', sessionId, 'memory')
+      : this.sessionMemoryDir;
+
+    // Load session-private memories
+    if (targetSessionDir && existsSync(targetSessionDir)) {
+      const sessionContent = this.loadMemoryFromDir(targetSessionDir, 'session');
+      if (sessionContent) {
+        parts.push(`## Session-Private Memories (this session only)\n${sessionContent}`);
+      }
+    }
+
+    return parts.join('\n\n');
+  }
+
+  /**
+   * Load memory from a specific directory
+   */
+  private loadMemoryFromDir(memoryDir: string, scope: 'shared' | 'session'): string {
+    const memoryMd = join(memoryDir, 'MEMORY.md');
+    if (!existsSync(memoryMd)) {
       return '';
     }
 
-    const allLines: string[] = [];
-    let totalLines = 0;
-    let totalBytes = 0;
-    let truncated = false;
+    try {
+      const content = readFileSync(memoryMd, 'utf-8');
+      const lines = content.split('\n');
+      const result: string[] = [];
+      let totalLines = 0;
+      let totalBytes = 0;
+      let truncated = false;
 
-    for (const memoryDir of this.memoryDirs) {
-      const memoryMd = join(memoryDir, 'MEMORY.md');
-      if (!existsSync(memoryMd)) {
-        continue;
-      }
+      // Budget is split between shared and session
+      const budgetLines = Math.floor(this.maxLines / 2);
+      const budgetBytes = Math.floor(this.maxBytes / 2);
 
-      try {
-        const content = readFileSync(memoryMd, 'utf-8');
-        const lines = content.split('\n');
-
-        for (const line of lines) {
-          const lineBytes = Buffer.byteLength(line, 'utf-8');
-          if (totalLines >= this.maxLines || totalBytes + lineBytes > this.maxBytes) {
-            truncated = true;
-            break;
-          }
-
-          allLines.push(line);
-          totalLines++;
-          totalBytes += lineBytes;
-        }
-
-        if (truncated) {
+      for (const line of lines) {
+        const lineBytes = Buffer.byteLength(line, 'utf-8');
+        if (totalLines >= budgetLines || totalBytes + lineBytes > budgetBytes) {
+          truncated = true;
           break;
         }
-      } catch (e) {
-        this.logger?.warn(`Failed to read ${memoryMd}: ${e}`);
+
+        result.push(line);
+        totalLines++;
+        totalBytes += lineBytes;
       }
-    }
 
-    if (truncated) {
-      allLines.push(`... (${totalLines}+ more lines)`);
-    }
+      if (truncated) {
+        result.push(`... (${scope}: ${totalLines}+ more lines)`);
+      }
 
-    const content = allLines.join('\n');
-    if (content) {
-      this.logger?.info(`Loaded memory: ${totalLines} lines, ${totalBytes} bytes from ${this.memoryDirs.length} directories`);
-    }
+      this.logger?.info(`Loaded ${scope} memory: ${totalLines} lines, ${totalBytes} bytes`);
 
-    return content;
+      return result.join('\n');
+    } catch (e) {
+      this.logger?.warn(`Failed to read ${memoryMd}:`, e);
+      return '';
+    }
   }
 
   /**
@@ -137,23 +178,27 @@ export class MemoryManager {
 
   /**
    * Save memory using two-step process
+   * @param scope 'shared' (all sessions) or 'session' (this session only)
    */
   saveMemory(
     name: string,
     content: string,
     memType: string = 'feedback',
-    description?: string
+    description?: string,
+    scope: 'shared' | 'session' = 'shared'
   ): string {
-    // Ensure default memory directory exists
-    if (this.memoryDirs.length === 0) {
-      const defaultDir = join(this.rootDir, 'memory');
-      if (!existsSync(defaultDir)) {
-        mkdirSync(defaultDir, { recursive: true });
+    // Determine target directory
+    let memoryDir: string;
+    if (scope === 'session') {
+      if (!this.sessionMemoryDir) {
+        throw new Error('Cannot save session-private memory: no sessionId provided');
       }
-      this.memoryDirs = [defaultDir];
+      memoryDir = this.sessionMemoryDir;
+    } else {
+      memoryDir = this.sharedMemoryDir;
     }
 
-    const memoryDir = this.memoryDirs[0];
+    // Ensure directory exists
     if (!existsSync(memoryDir)) {
       mkdirSync(memoryDir, { recursive: true });
     }
@@ -166,12 +211,13 @@ export class MemoryManager {
       name,
       description: desc,
       type: memType,
+      scope,
     };
     this.writeTopicFile(topicFile, frontmatter, content);
-    this.logger?.info(`Saved memory topic: ${topicFile}`);
+    this.logger?.info(`Saved ${scope} memory topic: ${topicFile}`);
 
     // Step 2: Update MEMORY.md index
-    this.updateIndex(name, topicFile, desc);
+    this.updateIndex(name, topicFile, desc, scope);
 
     return topicFile;
   }
@@ -191,7 +237,7 @@ export class MemoryManager {
   /**
    * Update MEMORY.md index with new entry
    */
-  private updateIndex(name: string, topicFile: string, description: string): void {
+  private updateIndex(name: string, topicFile: string, description: string, scope: 'shared' | 'session'): void {
     const memoryDir = dirname(topicFile);
     const memoryMd = join(memoryDir, 'MEMORY.md');
 
@@ -204,7 +250,7 @@ export class MemoryManager {
     if (existsSync(memoryMd)) {
       lines = readFileSync(memoryMd, 'utf-8').split('\n');
     } else {
-      lines = ['# Memory', ''];
+      lines = scope === 'session' ? ['# Session Memory', ''] : ['# Memory', ''];
     }
 
     // Find and update existing entry, or append
@@ -222,41 +268,57 @@ export class MemoryManager {
     }
 
     writeFileSync(memoryMd, lines.join('\n'), 'utf-8');
-    this.logger?.info(`Updated memory index: ${memoryMd}`);
+    this.logger?.info(`Updated ${scope} memory index: ${memoryMd}`);
   }
 
   /**
-   * List all memories from MEMORY.md indices
+   * List all memories from both shared and session-private MEMORY.md indices
    */
   listMemories(): Memory[] {
     const memories: Memory[] = [];
 
-    for (const memoryDir of this.memoryDirs) {
-      const memoryMd = join(memoryDir, 'MEMORY.md');
-      if (!existsSync(memoryMd)) {
-        continue;
-      }
+    // List shared memories
+    memories.push(...this.listMemoriesFromDir(this.sharedMemoryDir, 'shared'));
 
-      try {
-        const content = readFileSync(memoryMd, 'utf-8');
-        for (const line of content.split('\n')) {
-          const trimmed = line.trim();
-          if (trimmed.startsWith('- [')) {
-            // Parse: - [name](file.md) — description
-            const match = trimmed.match(/^- \[([^\]]+)\]\(([^)]+)\)\s*—\s*(.+)?$/);
-            if (match) {
-              memories.push({
-                name: match[1],
-                file: match[2],
-                description: match[3] || '',
-                memoryDir,
-              });
-            }
+    // List session-private memories
+    if (this.sessionMemoryDir && existsSync(this.sessionMemoryDir)) {
+      memories.push(...this.listMemoriesFromDir(this.sessionMemoryDir, 'session'));
+    }
+
+    return memories;
+  }
+
+  /**
+   * List memories from a specific directory
+   */
+  private listMemoriesFromDir(memoryDir: string, scope: 'shared' | 'session'): Memory[] {
+    const memories: Memory[] = [];
+    const memoryMd = join(memoryDir, 'MEMORY.md');
+
+    if (!existsSync(memoryMd)) {
+      return memories;
+    }
+
+    try {
+      const content = readFileSync(memoryMd, 'utf-8');
+      for (const line of content.split('\n')) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('- [')) {
+          // Parse: - [name](file.md) — description
+          const match = trimmed.match(/^- \[([^\]]+)\]\(([^)]+)\)\s*—\s*(.+)?$/);
+          if (match) {
+            memories.push({
+              name: match[1],
+              file: match[2],
+              description: match[3] || '',
+              memoryDir,
+              scope,
+            });
           }
         }
-      } catch (e) {
-        this.logger?.warn(`Failed to parse ${memoryMd}: ${e}`);
       }
+    } catch (e) {
+      this.logger?.warn(`Failed to parse ${memoryMd}:`, e);
     }
 
     return memories;
@@ -264,24 +326,45 @@ export class MemoryManager {
 
   /**
    * Get full content of a specific memory
+   * Searches both shared and session-private directories
    */
-  getMemoryContent(name: string): string | null {
-    for (const memoryDir of this.memoryDirs) {
-      const topicFile = join(memoryDir, `${name}.md`);
-      if (existsSync(topicFile)) {
-        try {
-          const content = readFileSync(topicFile, 'utf-8');
-          // Remove frontmatter
-          if (content.startsWith('---')) {
-            const parts = content.split('---', 3);
-            if (parts.length >= 3) {
-              return parts[2].trim();
-            }
+  getMemoryContent(name: string, scope?: 'shared' | 'session'): string | null {
+    // If scope is specified, only search that scope
+    if (scope) {
+      const memoryDir = scope === 'shared' ? this.sharedMemoryDir : this.sessionMemoryDir;
+      if (memoryDir) {
+        return this.getMemoryContentFromDir(memoryDir, name);
+      }
+      return null;
+    }
+
+    // Otherwise, search session-private first, then shared
+    if (this.sessionMemoryDir) {
+      const content = this.getMemoryContentFromDir(this.sessionMemoryDir, name);
+      if (content) return content;
+    }
+
+    return this.getMemoryContentFromDir(this.sharedMemoryDir, name);
+  }
+
+  /**
+   * Get memory content from a specific directory
+   */
+  private getMemoryContentFromDir(memoryDir: string, name: string): string | null {
+    const topicFile = join(memoryDir, `${name}.md`);
+    if (existsSync(topicFile)) {
+      try {
+        const content = readFileSync(topicFile, 'utf-8');
+        // Remove frontmatter
+        if (content.startsWith('---')) {
+          const parts = content.split('---', 3);
+          if (parts.length >= 3) {
+            return parts[2].trim();
           }
-          return content;
-        } catch (e) {
-          this.logger?.warn(`Failed to read ${topicFile}: ${e}`);
         }
+        return content;
+      } catch (e) {
+        this.logger?.warn(`Failed to read ${topicFile}:`, e);
       }
     }
     return null;
@@ -289,36 +372,60 @@ export class MemoryManager {
 
   /**
    * Delete a memory (topic file and index entry)
+   * Searches both shared and session-private directories
    */
-  deleteMemory(name: string): boolean {
+  deleteMemory(name: string, scope?: 'shared' | 'session'): boolean {
     let deleted = false;
 
-    for (const memoryDir of this.memoryDirs) {
-      // Delete topic file
-      const topicFile = join(memoryDir, `${name}.md`);
-      if (existsSync(topicFile)) {
-        try {
-          unlinkSync(topicFile);
-          this.logger?.info(`Deleted memory topic: ${topicFile}`);
-          deleted = true;
-        } catch (e) {
-          this.logger?.warn(`Failed to delete ${topicFile}: ${e}`);
-        }
+    // If scope is specified, only delete from that scope
+    if (scope) {
+      const memoryDir = scope === 'shared' ? this.sharedMemoryDir : this.sessionMemoryDir;
+      if (memoryDir) {
+        return this.deleteMemoryFromDir(memoryDir, name);
       }
+      return false;
+    }
 
-      // Update index
-      const memoryMd = join(memoryDir, 'MEMORY.md');
-      if (existsSync(memoryMd)) {
-        try {
-          const lines = readFileSync(memoryMd, 'utf-8').split('\n');
-          const newLines = lines.filter(line => !line.startsWith(`- [${name}]`));
-          if (newLines.length !== lines.length) {
-            writeFileSync(memoryMd, newLines.join('\n'), 'utf-8');
-            this.logger?.info(`Removed ${name} from index: ${memoryMd}`);
-          }
-        } catch (e) {
-          this.logger?.warn(`Failed to update ${memoryMd}: ${e}`);
+    // Otherwise, try to delete from both
+    deleted = this.deleteMemoryFromDir(this.sharedMemoryDir, name) || deleted;
+
+    if (this.sessionMemoryDir) {
+      deleted = this.deleteMemoryFromDir(this.sessionMemoryDir, name) || deleted;
+    }
+
+    return deleted;
+  }
+
+  /**
+   * Delete memory from a specific directory
+   */
+  private deleteMemoryFromDir(memoryDir: string, name: string): boolean {
+    let deleted = false;
+
+    // Delete topic file
+    const topicFile = join(memoryDir, `${name}.md`);
+    if (existsSync(topicFile)) {
+      try {
+        unlinkSync(topicFile);
+        this.logger?.info(`Deleted memory topic: ${topicFile}`);
+        deleted = true;
+      } catch (e) {
+        this.logger?.warn(`Failed to delete ${topicFile}:`, e);
+      }
+    }
+
+    // Update index
+    const memoryMd = join(memoryDir, 'MEMORY.md');
+    if (existsSync(memoryMd)) {
+      try {
+        const lines = readFileSync(memoryMd, 'utf-8').split('\n');
+        const newLines = lines.filter(line => !line.startsWith(`- [${name}]`));
+        if (newLines.length !== lines.length) {
+          writeFileSync(memoryMd, newLines.join('\n'), 'utf-8');
+          this.logger?.info(`Removed ${name} from index: ${memoryMd}`);
         }
+      } catch (e) {
+        this.logger?.warn(`Failed to update ${memoryMd}:`, e);
       }
     }
 
