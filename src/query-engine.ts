@@ -15,6 +15,7 @@ import type {
 import { createLogger } from './utils/logger.js';
 import { MemoryManager } from './memory.js';
 import { MemoryExtractor } from './memory-extractor.js';
+import { SessionMemoryManager } from './session-memory.js';
 import { CompactManager, estimateTotalTokens } from './compact.js';
 import type { SessionStorage } from './session-storage.js';
 
@@ -33,6 +34,7 @@ export class QueryEngine {
   private logger: Logger;
   private memoryManager?: MemoryManager;
   private memoryExtractor?: MemoryExtractor;
+  private sessionMemoryManager?: SessionMemoryManager;
   private compactManager?: CompactManager;
   private sessionStorage?: SessionStorage;
   private enableAutoMemory: boolean;
@@ -77,6 +79,17 @@ export class QueryEngine {
         logger: this.logger,
       });
       this.logger.info('Memory extractor initialized');
+
+      // Initialize session memory manager
+      this.sessionMemoryManager = new SessionMemoryManager({
+        rootDir: config.rootDir,
+        agentId: this.agentId,
+        apiKey: this.apiKey,
+        model: this.model,
+        baseUrl: this.baseUrl,
+        logger: this.logger,
+      });
+      this.logger.info('Session memory manager initialized');
     }
 
     // Initialize compact manager
@@ -337,12 +350,20 @@ export class QueryEngine {
     yield stopEvent;
     await streamEvent(stopEvent);
 
-    // Trigger memory extraction (fire-and-forget)
+    // Trigger memory extraction and session memory update (fire-and-forget)
     if (this.memoryExtractor) {
       this.logger.debug('Triggering memory extraction');
       // Run in background without awaiting
       this.memoryExtractor.extract(messages, sessionId).catch((error) => {
         this.logger.error('Memory extraction failed:', error);
+      });
+    }
+
+    if (this.sessionMemoryManager) {
+      this.logger.debug('Triggering session memory update');
+      // Run in background without awaiting
+      this.sessionMemoryManager.update(messages, sessionId).catch((error) => {
+        this.logger.error('Session memory update failed:', error);
       });
     }
   }
@@ -463,5 +484,12 @@ export class QueryEngine {
    */
   getCompactManager(): CompactManager | undefined {
     return this.compactManager;
+  }
+
+  /**
+   * Get session memory manager (for external access)
+   */
+  getSessionMemoryManager(): SessionMemoryManager | undefined {
+    return this.sessionMemoryManager;
   }
 }

@@ -11,11 +11,13 @@ import { createFileLogger } from './utils/logger.js';
 import { getAgentDataDir, getLifeAgentRootDir } from './utils/paths.js';
 import { createServer, type AgentServer } from './server.js';
 import { MemoryManager } from './memory.js';
+import { SessionMemoryManager } from './session-memory.js';
 
 export { buildTool };
 export { getDefaultTools };
 export type { Tool, AgentConfig };
 export { MemoryManager };
+export { SessionMemoryManager };
 
 export class Agent {
   agentId: string;
