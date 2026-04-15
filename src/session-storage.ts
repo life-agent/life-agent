@@ -2,14 +2,16 @@
  * Session Storage - Persist sessions to disk (JSONL format)
  *
  * Format:
- * - Line 1: Session metadata (JSON)
- * - Line 2+: Messages (JSON per line)
+ * - sessions/{sessionId}/history.jsonl - Session messages
+ * - sessions/{sessionId}/history_llm.jsonl - LLM request/response logs
  *
- * LLM logs are saved to {session_id}_llm.jsonl
+ * Directory structure (per design doc):
+ * ~/.life/agents/{agentId}/sessions/{sessionId}/
+ *   ├── history.jsonl
+ *   └── history_llm.jsonl
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, appendFileSync } from 'fs';
-import { dirname } from 'path';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, appendFileSync, rmdirSync } from 'fs';
 import type { Message, SessionMetadata } from './types.js';
 import type { Logger } from './types.js';
 
@@ -46,12 +48,16 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
     mkdirSync(sessionsDir, { recursive: true });
   }
 
+  function getSessionDir(sessionId: string): string {
+    return `${sessionsDir}/${sessionId}`;
+  }
+
   function getSessionPath(sessionId: string): string {
-    return `${sessionsDir}/${sessionId}.jsonl`;
+    return `${getSessionDir(sessionId)}/history.jsonl`;
   }
 
   function getLlmLogPath(sessionId: string): string {
-    return `${sessionsDir}/${sessionId}_llm.jsonl`;
+    return `${getSessionDir(sessionId)}/history_llm.jsonl`;
   }
 
   return {
@@ -105,10 +111,11 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
 
     saveSession(session: Session): void {
       const path = getSessionPath(session.id);
-      const dir = dirname(path);
+      const sessionDir = getSessionDir(session.id);
 
-      if (!existsSync(dir)) {
-        mkdirSync(dir, { recursive: true });
+      // Ensure session directory exists
+      if (!existsSync(sessionDir)) {
+        mkdirSync(sessionDir, { recursive: true });
       }
 
       try {
@@ -143,10 +150,10 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
       const sessions: { id: string; metadata: SessionMetadata; updatedAt: number }[] = [];
 
       try {
-        const files = readdirSync(sessionsDir);
-        for (const file of files) {
-          if (file.endsWith('.jsonl') && !file.endsWith('_llm.jsonl')) {
-            const sessionId = file.slice(0, -6); // Remove .jsonl
+        const entries = readdirSync(sessionsDir, { withFileTypes: true });
+        for (const entry of entries) {
+          if (entry.isDirectory()) {
+            const sessionId = entry.name;
             const session = this.loadSession(sessionId);
             if (session) {
               sessions.push({
@@ -166,29 +173,37 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
     },
 
     deleteSession(sessionId: string): void {
-      const path = getSessionPath(sessionId);
-      if (existsSync(path)) {
+      const sessionDir = getSessionDir(sessionId);
+      if (existsSync(sessionDir)) {
         try {
-          unlinkSync(path);
+          // Delete history.jsonl
+          const historyPath = getSessionPath(sessionId);
+          if (existsSync(historyPath)) {
+            unlinkSync(historyPath);
+          }
+
+          // Delete history_llm.jsonl
+          const llmPath = getLlmLogPath(sessionId);
+          if (existsSync(llmPath)) {
+            unlinkSync(llmPath);
+          }
+
+          // Delete session directory
+          rmdirSync(sessionDir);
+
           logger?.info(`Deleted session ${sessionId}`);
         } catch (error) {
           logger?.error(`Failed to delete session ${sessionId}:`, error);
         }
       }
-
-      // Also delete LLM log if exists
-      const llmPath = getLlmLogPath(sessionId);
-      if (existsSync(llmPath)) {
-        try {
-          unlinkSync(llmPath);
-          logger?.debug(`Deleted LLM log for ${sessionId}`);
-        } catch (error) {
-          logger?.warn(`Failed to delete LLM log for ${sessionId}:`, error);
-        }
-      }
     },
 
     logLlmRequest(sessionId: string, request: Record<string, unknown>): void {
+      const sessionDir = getSessionDir(sessionId);
+      if (!existsSync(sessionDir)) {
+        mkdirSync(sessionDir, { recursive: true });
+      }
+
       const logFile = getLlmLogPath(sessionId);
       const logEntry = {
         type: 'request',
@@ -205,6 +220,11 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
     },
 
     logLlmResponse(sessionId: string, response: Record<string, unknown>): void {
+      const sessionDir = getSessionDir(sessionId);
+      if (!existsSync(sessionDir)) {
+        mkdirSync(sessionDir, { recursive: true });
+      }
+
       const logFile = getLlmLogPath(sessionId);
       const logEntry = {
         type: 'response',
