@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react'
+import { useRef, useEffect, useCallback } from 'react'
 import type { Message, ToolUse } from '../types'
 import { MessageItem } from './MessageItem'
 
@@ -11,17 +11,37 @@ interface MessageListProps {
 
 export function MessageList({ messages, streamingContent, isStreaming, currentTool }: MessageListProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const shouldScrollRef = useRef(true)
 
-  // Auto-scroll to bottom when messages change
+  // Check if user is near bottom before auto-scrolling
+  const isNearBottom = useCallback(() => {
+    const container = scrollContainerRef.current
+    if (!container) return true
+    const threshold = 100 // pixels from bottom
+    return container.scrollHeight - container.scrollTop - container.clientHeight < threshold
+  }, [])
+
+  // Auto-scroll to bottom when messages change (only if user is already near bottom)
   useEffect(() => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight
-    }
-  }, [messages, streamingContent])
+    if (!shouldScrollRef.current || !scrollContainerRef.current) return
+
+    // Use RAF to batch scroll with render
+    requestAnimationFrame(() => {
+      if (scrollContainerRef.current && isNearBottom()) {
+        scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight
+      }
+    })
+  }, [messages, streamingContent, isNearBottom])
+
+  // Track user scroll to disable auto-scroll when they scroll up
+  const handleScroll = useCallback(() => {
+    shouldScrollRef.current = isNearBottom()
+  }, [isNearBottom])
 
   return (
     <div
       ref={scrollContainerRef}
+      onScroll={handleScroll}
       className="flex-1 overflow-y-auto p-4 space-y-4"
     >
       {messages.map((message, index) => (
