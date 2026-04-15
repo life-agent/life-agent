@@ -7,7 +7,7 @@ import { Session } from './session.js';
 import { createSessionStorage, type SessionStorage } from './session-storage.js';
 import { getDefaultTools, buildTool } from './tools/index.js';
 import type { Tool, AgentConfig, Logger } from './types.js';
-import { createLogger } from './utils/logger.js';
+import { createFileLogger } from './utils/logger.js';
 import { getAgentDataDir, getLifeAgentRootDir } from './utils/paths.js';
 import { createServer, type AgentServer } from './server.js';
 import { MemoryManager } from './memory.js';
@@ -50,8 +50,12 @@ export class Agent {
     this.dataDir = getAgentDataDir(config.agentId);
     this.enableWebUI = config.enableWebUI !== false;
 
-    // Create logger
-    this.logger = createLogger(`Agent:${this.agentId}`);
+    // Create logger with file output
+    const logFilePath = `${this.rootDir}/agents/${this.agentId}/agent.log`;
+    this.logger = createFileLogger({
+      name: `Agent:${this.agentId}`,
+      logFilePath,
+    });
 
     // Combine default and custom tools
     const defaultTools = getDefaultTools();
