@@ -15,6 +15,35 @@ export interface Logger {
   error: (msg: string, ...args: unknown[]) => void;
 }
 
+/**
+ * Serialize error object to plain object for logging
+ * Captures all enumerable properties including custom error fields
+ */
+export function serializeError(error: unknown): Record<string, unknown> {
+  if (error instanceof Error) {
+    const serialized: Record<string, unknown> = {
+      name: error.name,
+      message: error.message,
+      stack: error.stack,
+    };
+
+    // Capture all enumerable properties (like Anthropic API error fields)
+    for (const key of Object.keys(error)) {
+      if (!(key in serialized)) {
+        serialized[key] = (error as unknown as Record<string, unknown>)[key];
+      }
+    }
+
+    return serialized;
+  }
+
+  if (typeof error === 'object' && error !== null) {
+    return error as Record<string, unknown>;
+  }
+
+  return { value: String(error) };
+}
+
 export interface FileLoggerOptions {
   name: string;
   logFilePath?: string;

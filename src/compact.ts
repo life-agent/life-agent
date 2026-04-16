@@ -7,7 +7,7 @@
 
 import type { Message, Logger, CompactBoundaryMessage, UserMessage } from './types.js';
 import { SessionMemoryManager } from './session-memory.js';
-import { createLogger } from './utils/logger.js';
+import { createLogger, serializeError } from './utils/logger.js';
 import Anthropic from '@anthropic-ai/sdk';
 
 // Constants
@@ -100,8 +100,8 @@ export interface AutoCompactState {
  * Rough approximation: 1 token ≈ 4 characters
  */
 export function estimateTokens(message: Message): number {
-  // Skip system messages (compact boundaries)
-  if (message.role === 'system') {
+  // Skip compact boundary messages
+  if (isCompactBoundaryMessage(message)) {
     return 50; // Small overhead for boundary markers
   }
 
@@ -161,7 +161,7 @@ function formatCompactSummary(summary: string): string {
  * Check if message is a compact boundary
  */
 export function isCompactBoundaryMessage(message: Message): boolean {
-  return message.role === 'system' &&
+  return message.role === 'user' &&
     'type' in message &&
     message.type === 'compact_boundary';
 }
@@ -239,17 +239,13 @@ export class CompactManager {
 
       const preCompactCount = estimateTotalTokens(messages);
 
-      // Keep last 10 messages (excluding system messages)
-      const messagesToKeep = messages.slice(-10).filter(m => m.role !== 'system');
+      // Keep last 10 messages (excluding compact boundary messages)
+      const messagesToKeep = messages.slice(-10).filter(m => !isCompactBoundaryMessage(m));
 
-      // Create boundary message
+      // Create boundary message (as user message since Anthropic API doesn't allow system in messages array)
       const boundaryMessage: CompactBoundaryMessage = {
-        role: 'system',
-        content: JSON.stringify({
-          type: 'compact_boundary',
-          compactType: 'auto',
-          preCompactTokens: preCompactCount,
-        }),
+        role: 'user',
+        content: `[Compact Boundary] Type: auto, Pre-compact tokens: ${preCompactCount}`,
         type: 'compact_boundary',
         compactType: 'auto',
         preCompactTokens: preCompactCount,
@@ -305,8 +301,8 @@ export class CompactManager {
         const role = msg.role;
         let content: string;
 
-        // Skip system messages (compact boundaries)
-        if (role === 'system') {
+        // Skip compact boundary messages
+        if (isCompactBoundaryMessage(msg)) {
           continue;
         }
 
@@ -364,7 +360,7 @@ export class CompactManager {
 
       return formattedSummary;
     } catch (error) {
-      this.logger.error('Failed to generate LLM summary:', error);
+      this.logger.error('Failed to generate LLM summary:', serializeError(error));
       return null;
     }
   }
@@ -380,17 +376,13 @@ export class CompactManager {
 
     const preCompactCount = estimateTotalTokens(messages);
 
-    // Keep last 10 messages (excluding system messages)
-    const messagesToKeep = messages.slice(-10).filter(m => m.role !== 'system');
+    // Keep last 10 messages (excluding compact boundary messages)
+    const messagesToKeep = messages.slice(-10).filter(m => !isCompactBoundaryMessage(m));
 
-    // Create boundary message
+    // Create boundary message (as user message since Anthropic API doesn't allow system in messages array)
     const boundaryMessage: CompactBoundaryMessage = {
-      role: 'system',
-      content: JSON.stringify({
-        type: 'compact_boundary',
-        compactType: 'auto',
-        preCompactTokens: preCompactCount,
-      }),
+      role: 'user',
+      content: `[Compact Boundary] Type: auto, Pre-compact tokens: ${preCompactCount}`,
       type: 'compact_boundary',
       compactType: 'auto',
       preCompactTokens: preCompactCount,
@@ -468,7 +460,7 @@ export class CompactManager {
     } catch (error) {
       // Increment failure count for circuit breaker
       this.autoCompactState.consecutiveFailures++;
-      this.logger.error(`Compaction failed (${this.autoCompactState.consecutiveFailures}/${MAX_CONSECUTIVE_FAILURES}):`, error);
+      this.logger.error(`Compaction failed (${this.autoCompactState.consecutiveFailures}/${MAX_CONSECUTIVE_FAILURES}):`, serializeError(error));
       throw error;
     }
   }

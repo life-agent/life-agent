@@ -5,7 +5,7 @@
 import { QueryEngine } from './query-engine.js';
 import type { SessionStorage } from './session-storage.js';
 import type { Message, SSEEvent, SessionMetadata, Logger } from './types.js';
-import { createLogger } from './utils/logger.js';
+import { createLogger, serializeError } from './utils/logger.js';
 
 export interface SessionOptions {
   id: string;
@@ -93,7 +93,7 @@ export class Session {
 
       this.logger.info(`Stream completed with ${eventCount} events`);
     } catch (error) {
-      this.logger.error('Stream error:', error);
+      this.logger.error('Stream error:', serializeError(error));
 
       // Rollback on error
       this.messages = this.messages.slice(0, originalCount);

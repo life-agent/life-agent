@@ -9,6 +9,7 @@ import { readFile, writeFile, mkdir } from 'fs/promises';
 import { dirname, join } from 'path';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Message, Logger } from './types.js';
+import { isCompactBoundaryMessage } from './compact.js';
 import { createLogger } from './utils/logger.js';
 
 // Default template for session memory
@@ -272,7 +273,7 @@ export class SessionMemoryManager {
       let content: string;
 
       // Skip compact boundary messages
-      if (role === 'system') {
+      if (isCompactBoundaryMessage(msg)) {
         continue;
       }
 

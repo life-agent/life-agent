@@ -87,7 +87,7 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
             const msg = JSON.parse(lines[i]) as Message;
 
             // Check if this is a compact boundary message
-            if (msg.role === 'system' && 'type' in msg && msg.type === 'compact_boundary') {
+            if (msg.role === 'user' && 'type' in msg && msg.type === 'compact_boundary') {
               lastBoundaryIndex = i;
             }
 
@@ -104,7 +104,7 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
           let boundaryPosition = 0;
           for (let i = 0; i < messages.length; i++) {
             const msg = messages[i];
-            if (msg.role === 'system' && 'type' in msg && msg.type === 'compact_boundary') {
+            if (msg.role === 'user' && 'type' in msg && msg.type === 'compact_boundary') {
               boundaryPosition = i;
             }
           }

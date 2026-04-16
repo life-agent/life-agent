@@ -17,10 +17,10 @@ pkill -f "node.*tsx.*examples" 2>/dev/null
 # Wait for processes to stop
 sleep 2
 
-# Check if port 8000 is still in use
-if lsof -i :8000 >/dev/null 2>&1; then
-    echo "⚠️  Port 8000 is still in use, forcing kill..."
-    kill -9 $(lsof -t -i :8000) 2>/dev/null
+# Check if port 8765 is still in use
+if lsof -i :8765 >/dev/null 2>&1; then
+    echo "⚠️  Port 8765 is still in use, forcing kill..."
+    kill -9 $(lsof -t -i :8765) 2>/dev/null
     sleep 1
 fi
 
@@ -46,8 +46,8 @@ for i in {1..30}; do
     if grep -q "Server listening" /tmp/server.log 2>/dev/null; then
         echo "✅ Server is ready!"
         echo ""
-        echo "📍 WebUI: http://localhost:8000/"
-        echo "📍 API:   http://localhost:8000/api"
+        echo "📍 WebUI: http://localhost:8765/"
+        echo "📍 API:   http://localhost:8765/api"
         echo "📍 Logs:  tail -f /tmp/server.log"
         echo ""
         exit 0

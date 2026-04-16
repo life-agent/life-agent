@@ -9,6 +9,7 @@ import type { Logger, SSEEvent } from './types.js';
 import { existsSync, readFileSync, statSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
+import { serializeError } from './utils/logger.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -96,7 +97,8 @@ export function createServer(options: ServerOptions): AgentServer {
         reply.raw.write(`data: ${data}\n\n`);
       }
     } catch (error) {
-      logger?.error('Stream error:', error);
+      const serializedError = serializeError(error);
+      logger?.error('Stream error:', serializedError);
       const errorEvent: SSEEvent = {
         type: 'error',
         error: error instanceof Error ? error.message : String(error),
@@ -267,7 +269,8 @@ export function createServer(options: ServerOptions): AgentServer {
   // Start server
   app.listen({ port, host }, (err) => {
     if (err) {
-      logger?.error('Server error:', err);
+      const serializedError = serializeError(err);
+      logger?.error('Server error:', serializedError);
       return;
     }
     logger?.info(`Server listening on http://${host}:${port}`);

@@ -12,7 +12,7 @@ import type {
   Logger,
   QueryEngineConfig,
 } from './types.js';
-import { createLogger } from './utils/logger.js';
+import { createLogger, serializeError } from './utils/logger.js';
 import { MemoryManager } from './memory.js';
 import { MemoryExtractor } from './memory-extractor.js';
 import { SessionMemoryManager } from './session-memory.js';
@@ -167,10 +167,16 @@ export class QueryEngine {
       const compactResult = await this.compactManager.compactIfNeeded(messages);
       if (compactResult) {
         // Replace messages with compacted version
+        const oldMessageCount = messages.length;
         messages.length = 0;
         messages.push(...compactResult.messages);
 
-        this.logger.info(`Auto-compact complete: ${compactResult.preCompactCount} -> ${compactResult.postCompactCount} tokens`);
+        this.logger.info(`Auto-compact complete: ${compactResult.preCompactCount} -> ${compactResult.postCompactCount} tokens (${oldMessageCount} -> ${messages.length} messages)`);
+
+        // Log boundary message details
+        if (compactResult.boundaryMessage) {
+          this.logger.info(`Compact boundary created: preCompactTokens=${compactResult.boundaryMessage.preCompactTokens}`);
+        }
 
         // Notify client about compaction
         const compactEvent: SSEEvent = {
@@ -334,7 +340,7 @@ export class QueryEngine {
         // Done
         break;
       } catch (error: unknown) {
-        this.logger.error('LLM call failed', error);
+        this.logger.error('LLM call failed', serializeError(error));
         const errorEvent: SSEEvent = {
           type: 'error',
           error: error instanceof Error ? error.message : String(error),

@@ -40,7 +40,7 @@ export interface AssistantMessage {
 }
 
 export interface CompactBoundaryMessage {
-  role: 'system';
+  role: 'user';
   content: string;
   type: 'compact_boundary';
   compactType: 'auto' | 'manual';
