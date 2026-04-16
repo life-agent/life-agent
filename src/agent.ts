@@ -9,7 +9,8 @@ import { getDefaultTools, buildTool } from './tools/index.js';
 import type { Tool, AgentConfig, Logger } from './types.js';
 import { createFileLogger } from './utils/logger.js';
 import { getAgentDataDir, getLifeAgentRootDir } from './utils/paths.js';
-import { createServer, type AgentServer } from './server.js';
+import { createServer, registerAgentRoutes, type AgentServer } from './server.js';
+import type { FastifyInstance } from 'fastify';
 import { MemoryManager } from './memory.js';
 import { SessionMemoryManager } from './session-memory.js';
 
@@ -18,6 +19,7 @@ export { getDefaultTools };
 export type { Tool, AgentConfig };
 export { MemoryManager };
 export { SessionMemoryManager };
+export { registerAgentRoutes };
 
 export class Agent {
   agentId: string;
@@ -25,7 +27,7 @@ export class Agent {
   apiKey: string;
   baseUrl?: string;
   model: string;
-  port: number;
+  port?: number;
   host: string;
   basePath: string;
   rootDir: string;
@@ -45,7 +47,7 @@ export class Agent {
     this.apiKey = config.apiKey;
     this.baseUrl = config.baseUrl;
     this.model = config.model || 'claude-sonnet-4-6';
-    this.port = config.port || 8000;
+    this.port = config.port;
     this.host = config.host || '0.0.0.0';
     this.basePath = config.basePath?.replace(/^\/+|\/+$/g, '') || '';
     this.rootDir = config.rootDir || getLifeAgentRootDir();
@@ -108,10 +110,30 @@ export class Agent {
     this.logger.info(`  - Auto memory: ${config.enableAutoMemory !== false ? 'enabled' : 'disabled'}`);
     this.logger.info(`  - Auto compact: ${config.enableAutoCompact !== false ? 'enabled' : 'disabled'}`);
 
-    // Auto-start server if enabled
-    if (config.autoStart !== false) {
+    // Auto-start server only if port is explicitly provided and autoStart is not false
+    if (this.port && config.autoStart !== false) {
       this.start();
+    } else if (!this.port) {
+      this.logger.info('  - Server: not started (no port configured, use mount() to register to external server)');
     }
+  }
+
+  /**
+   * Mount agent routes to an existing Fastify instance
+   * This allows multiple agents to share the same port with different base paths
+   */
+  mount(app: FastifyInstance, mountBasePath?: string): void {
+    const basePath = mountBasePath || this.basePath || this.agentId;
+    this.logger.info(`Mounting agent to external server at base path: ${basePath}`);
+
+    registerAgentRoutes(app, {
+      agent: this,
+      basePath,
+      enableWebUI: this.enableWebUI,
+      logger: this.logger,
+    });
+
+    this.logger.info(`Agent '${this.name}' mounted at: /${basePath}/`);
   }
 
   /**
@@ -120,6 +142,11 @@ export class Agent {
   start(): void {
     if (this.server) {
       this.logger.warn('Server already started');
+      return;
+    }
+
+    if (!this.port) {
+      this.logger.error('Cannot start server: no port configured');
       return;
     }
 

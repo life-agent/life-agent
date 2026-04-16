@@ -4,6 +4,7 @@
 
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
+import type { FastifyInstance } from 'fastify';
 import type { Agent } from './agent.js';
 import type { Logger, SSEEvent } from './types.js';
 import { existsSync, readFileSync, statSync } from 'fs';
@@ -26,23 +27,27 @@ export interface AgentServer {
   stop(): void;
 }
 
-export function createServer(options: ServerOptions): AgentServer {
-  const { agent, port, host, enableWebUI, basePath, logger } = options;
+export interface RegisterAgentOptions {
+  agent: Agent;
+  basePath?: string;
+  enableWebUI?: boolean;
+  logger?: Logger;
+}
+
+/**
+ * Register an agent's routes to an existing Fastify instance
+ * This allows multiple agents to be mounted on the same server with different base paths
+ */
+export function registerAgentRoutes(
+  app: FastifyInstance,
+  options: RegisterAgentOptions
+): void {
+  const { agent, basePath, enableWebUI = true, logger } = options;
 
   // Normalize basePath: remove leading/trailing slashes
   const normalizedBasePath = basePath?.replace(/^\/+|\/+$/g, '') || '';
   const apiPrefix = normalizedBasePath ? `/${normalizedBasePath}/api` : '/api';
   const staticPrefix = normalizedBasePath ? `/${normalizedBasePath}` : '/';
-
-  const app = Fastify({
-    logger: false,
-  });
-
-  // Setup CORS
-  app.register(cors, {
-    origin: true,
-    credentials: true,
-  });
 
   // API Routes with basePath prefix
 
@@ -248,13 +253,6 @@ export function createServer(options: ServerOptions): AgentServer {
           }
         }
       });
-
-      // Redirect root to basePath if basePath is set
-      if (normalizedBasePath) {
-        app.get('/', async (_request, reply) => {
-          reply.redirect(staticPrefix);
-        });
-      }
     } else {
       logger?.warn('Static directory not found, WebUI will not be available');
 
@@ -264,6 +262,36 @@ export function createServer(options: ServerOptions): AgentServer {
         });
       }
     }
+  }
+}
+
+export function createServer(options: ServerOptions): AgentServer {
+  const { agent, port, host, enableWebUI, basePath, logger } = options;
+
+  const app = Fastify({
+    logger: false,
+  });
+
+  // Setup CORS
+  app.register(cors, {
+    origin: true,
+    credentials: true,
+  });
+
+  // Register agent routes
+  registerAgentRoutes(app, {
+    agent,
+    basePath,
+    enableWebUI,
+    logger,
+  });
+
+  // Redirect root to basePath if basePath is set (single-agent mode)
+  const normalizedBasePath = basePath?.replace(/^\/+|\/+$/g, '') || '';
+  if (normalizedBasePath) {
+    app.get('/', async (_request, reply) => {
+      reply.redirect(`/${normalizedBasePath}`);
+    });
   }
 
   // Start server

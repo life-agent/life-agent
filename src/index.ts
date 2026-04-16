@@ -12,6 +12,9 @@ export { MemoryManager } from './memory.js';
 export { MemoryExtractor } from './memory-extractor.js';
 export { CompactManager, estimateTokens, estimateTotalTokens } from './compact.js';
 
+// Export server
+export { createServer, registerAgentRoutes } from './server.js';
+
 // Export tools
 export { buildTool, getDefaultTools } from './tools/index.js';
 export type { Tool, ToolResult, ToolContext } from './types.js';
@@ -27,3 +30,6 @@ export type {
   ToolUseBlock,
   ToolResultBlock,
 } from './types.js';
+
+// Re-export Fastify types for convenience
+export type { FastifyInstance } from 'fastify';
