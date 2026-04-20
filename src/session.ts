@@ -4,7 +4,7 @@
 
 import { QueryEngine } from './query-engine.js';
 import type { SessionStorage } from './session-storage.js';
-import type { Message, SSEEvent, SessionMetadata, Logger } from './types.js';
+import type { Message, SSEEvent, SessionMetadata, Logger, CompactBoundaryMessage } from './types.js';
 import { createLogger, serializeError } from './utils/logger.js';
 
 export interface SessionOptions {
@@ -26,6 +26,7 @@ export class Session {
   metadata: SessionMetadata;
   logger: Logger;
   fileRegistry: Map<string, string> = new Map();
+  private lastSavedIndex: number = -1; // Track which messages have been saved
 
   constructor(options: SessionOptions) {
     this.id = options.id;
@@ -45,6 +46,35 @@ export class Session {
         this.fileRegistry.set(key, value);
       }
     }
+
+    // Set lastSavedIndex based on initial messages
+    if (options.initialMessages && options.initialMessages.length > 0) {
+      this.lastSavedIndex = options.initialMessages.length - 1;
+    }
+
+    // If session storage exists and no initial messages, create the session file
+    if (this.sessionStorage && this.messages.length === 0) {
+      this.initializeSession();
+    }
+  }
+
+  /**
+   * Initialize session file with metadata
+   */
+  private initializeSession(): void {
+    if (!this.sessionStorage) return;
+
+    // This will create the file with metadata
+    this.sessionStorage.saveSession({
+      id: this.id,
+      agentId: this.agentId,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      messages: [],
+      metadata: this.metadata,
+    });
+
+    this.lastSavedIndex = -1;
   }
 
   /**
@@ -71,7 +101,8 @@ export class Session {
         userInput,
         this.id,
         agentDataDir,
-        streamEvent
+        streamEvent,
+        () => this.resetSaveIndex() // Callback when compaction happens
       )) {
         yield event;
         eventCount++;
@@ -107,19 +138,102 @@ export class Session {
   }
 
   /**
-   * Save session to storage
+   * Reset lastSavedIndex - called when messages array is replaced (e.g., after compaction)
+   */
+  resetSaveIndex(): void {
+    this.lastSavedIndex = -1;
+    this.logger.info(`Reset lastSavedIndex to -1 (compaction detected)`);
+  }
+
+  /**
+   * Save session to storage (append-only new messages)
    */
   save(): void {
-    if (!this.sessionStorage) return;
+    this.logger.info(`Save called: messages.length=${this.messages.length}, lastSavedIndex=${this.lastSavedIndex}`);
 
-    this.sessionStorage.saveSession({
-      id: this.id,
-      agentId: this.agentId,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      messages: this.messages,
-      metadata: this.metadata,
-    });
+    if (!this.sessionStorage) {
+      this.logger.warn('No sessionStorage, skipping save');
+      return;
+    }
+
+    // Handle the case where lastSavedIndex is stale (e.g., after compaction)
+    if (this.lastSavedIndex >= this.messages.length) {
+      this.logger.warn(`lastSavedIndex (${this.lastSavedIndex}) >= messages.length (${this.messages.length}), checking for compact`);
+
+      // Check if this is a compact scenario by looking at messages[0]
+      const isCompact = this.messages.length > 0 &&
+        this.messages[0].role === 'user' &&
+        'type' in this.messages[0] &&
+        (this.messages[0] as CompactBoundaryMessage).type === 'compact_boundary';
+
+      if (isCompact) {
+        // For compact, only append boundary and summary
+        const boundary = this.messages[0];
+        const summary = this.messages[1];
+
+        if (boundary && summary) {
+          this.sessionStorage.appendMessages(this.id, [boundary, summary]);
+          this.logger.info(`Appended compact boundary and summary after stale index detection`);
+        }
+
+        this.lastSavedIndex = this.messages.length - 1;
+      } else {
+        // Not a compact, but index is stale - save all messages
+        this.sessionStorage.appendMessages(this.id, this.messages);
+        this.lastSavedIndex = this.messages.length - 1;
+      }
+
+      this.metadata.messageCount = this.messages.length;
+      this.metadata.fileRegistry = Object.fromEntries(this.fileRegistry);
+      return;
+    }
+
+    // Find new messages that haven't been saved yet
+    const newMessages = this.messages.slice(this.lastSavedIndex + 1);
+    this.logger.info(`New messages to save: ${newMessages.length}`);
+
+    if (newMessages.length === 0) {
+      this.logger.debug('No new messages to save');
+      return;
+    }
+
+    try {
+      // Check if this is a compact scenario:
+      // If first new message is a compact_boundary, we only append boundary + summary
+      // The preserved messages are already in the file
+      const isCompact = newMessages[0].role === 'user' &&
+        'type' in newMessages[0] &&
+        (newMessages[0] as CompactBoundaryMessage).type === 'compact_boundary';
+
+      this.logger.info(`isCompact: ${isCompact}, first new message role: ${newMessages[0]?.role}, type: ${(newMessages[0] as CompactBoundaryMessage)?.type}`);
+
+      if (isCompact) {
+        // For compact, only append boundary and summary
+        // The preserved messages (after summary) are already in the file
+        const boundary = newMessages[0];
+        const summary = newMessages[1];
+
+        if (boundary && summary) {
+          this.sessionStorage.appendMessages(this.id, [boundary, summary]);
+          this.logger.info(`Appended compact boundary and summary`);
+        }
+
+        // Update tracking - all messages in the array are now "saved"
+        // because the preserved ones were already in the file
+        this.lastSavedIndex = this.messages.length - 1;
+      } else {
+        // Normal case: append all new messages
+        this.sessionStorage.appendMessages(this.id, newMessages);
+        this.lastSavedIndex = this.messages.length - 1;
+      }
+
+      this.metadata.messageCount = this.messages.length;
+      this.metadata.fileRegistry = Object.fromEntries(this.fileRegistry);
+
+      this.logger.debug(`Saved messages (total: ${this.messages.length})`);
+    } catch (error) {
+      this.logger.error('Failed to save session:', serializeError(error));
+    }
   }
 
   /**

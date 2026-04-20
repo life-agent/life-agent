@@ -145,7 +145,8 @@ export class QueryEngine {
     userInput: string,
     sessionId: string,
     agentDataDir: string,
-    streamEvent: (event: SSEEvent) => Promise<void>
+    streamEvent: (event: SSEEvent) => Promise<void>,
+    onCompact?: () => void
   ): AsyncGenerator<SSEEvent, void, unknown> {
     this.logger.info(`Submitting user input: ${userInput.slice(0, 50)}...`);
 
@@ -170,6 +171,11 @@ export class QueryEngine {
         const oldMessageCount = messages.length;
         messages.length = 0;
         messages.push(...compactResult.messages);
+
+        // Notify session that compaction happened (so it can reset save index)
+        if (onCompact) {
+          onCompact();
+        }
 
         this.logger.info(`Auto-compact complete: ${compactResult.preCompactCount} -> ${compactResult.postCompactCount} tokens (${oldMessageCount} -> ${messages.length} messages)`);
 

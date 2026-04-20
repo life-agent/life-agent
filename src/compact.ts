@@ -13,32 +13,51 @@ import Anthropic from '@anthropic-ai/sdk';
 // Constants
 const DEFAULT_COMPACT_THRESHOLD_PCT = 70;
 const MAX_CONSECUTIVE_FAILURES = 3;
-const MAX_OUTPUT_TOKENS_FOR_SUMMARY = 4096;
 
-// Compact Prompt (9 sections)
-const COMPACT_PROMPT_TEMPLATE = `You are a helpful AI assistant tasked with summarizing conversations.
+// Compact Prompt (from Claude Code) - with dynamic token limit
+function getCompactPrompt(maxSummaryTokens: number): string {
+  return `You are a helpful AI assistant tasked with summarizing conversations.
 
 CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.
 
 Your task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests and your previous actions.
+This summary should be thorough in capturing technical details, code patterns, and architectural decisions that would be essential for continuing development work without losing context.
 
-Before providing your final summary, wrap your analysis in <analysis> tags to organize your thoughts. Then provide the final summary in <summary> tags.
+IMPORTANT: Your summary MUST be limited to approximately ${maxSummaryTokens} tokens. Be concise while preserving essential technical details.
+
+Before providing your final summary, wrap your analysis in <analysis> tags to organize your thoughts and ensure you've covered all necessary points. In your analysis process:
+
+1. Chronologically analyze each message and section of the conversation. For each section thoroughly identify:
+   - The user's explicit requests and intents
+   - Your approach to addressing the user's requests
+   - Key decisions, technical concepts and code patterns
+   - Specific details like:
+     - file names
+     - full code snippets
+     - function signatures
+     - file edits
+   - Errors that you ran into and how you fixed them
+   - Pay special attention to specific user feedback that you received, especially if the user told you to do something differently.
+2. Double-check for technical accuracy and completeness, addressing each required element thoroughly.
 
 Your summary should include the following sections:
 
-1. **Primary Request and Intent**: Capture all of the user's explicit requests and intents in detail
-2. **Key Technical Concepts**: List all important technical concepts, technologies, and frameworks discussed
-3. **Files and Code Sections**: Enumerate specific files and code sections examined, modified, or created. Include full code snippets where applicable
-4. **Errors and fixes**: List all errors that you ran into, and how you fixed them
-5. **Problem Solving**: Document problems solved and any ongoing troubleshooting efforts
-6. **All user messages**: List ALL user messages that are not tool results
-7. **Pending Tasks**: Outline any pending tasks that you have explicitly been asked to work on
-8. **Current Work**: Describe precisely what was being worked on immediately before this summary request
-9. **Optional Next Step**: List the next step that you will take
+1. Primary Request and Intent: Capture all of the user's explicit requests and intents in detail
+2. Key Technical Concepts: List all important technical concepts, technologies, and frameworks discussed.
+3. Files and Code Sections: Enumerate specific files and code sections examined, modified, or created. Pay special attention to the most recent messages and include full code snippets where applicable and include a summary of why this file read or edit is important.
+4. Errors and fixes: List all errors that you ran into, and how you fixed them. Pay special attention to specific user feedback that you received, especially if the user told you to do something differently.
+5. Problem Solving: Document problems solved and any ongoing troubleshooting efforts.
+6. All user messages: List ALL user messages that are not tool results. These are critical for understanding the users' feedback and changing intent.
+7. Pending Tasks: Outline any pending tasks that you have explicitly been asked to work on.
+8. Current Work: Describe in detail precisely what was being worked on immediately before this summary request, paying special attention to the most recent messages from both user and assistant. Include file names and code snippets where applicable.
+9. Optional Next Step: List the next step that you will take that is related to the most recent work you were doing. IMPORTANT: ensure that this step is DIRECTLY in line with the user's most recent explicit requests, and the task you were working on immediately before this summary request. If your last task was concluded, then only list next steps if they are explicitly in line with the users request. Do not start on tangential requests or really old requests that were already completed without confirming with the user first.
+                       If there is a next step, include direct quotes from the most recent conversation showing exactly what task you were working on and where you left off. This should be verbatim to ensure there's no drift in task interpretation.
 
-Output format:
+Here's an example of how your output should be structured:
+
+<example>
 <analysis>
-Your thought process ensuring all points are covered
+[Your thought process, ensuring all points are covered thoroughly and accurately]
 </analysis>
 
 <summary>
@@ -48,29 +67,46 @@ Your thought process ensuring all points are covered
 2. Key Technical Concepts:
    - [Concept 1]
    - [Concept 2]
+   - [...]
 
 3. Files and Code Sections:
-   - [File Name]
-     [Code snippet]
+   - [File Name 1]
+      - [Summary of why this file is important]
+      - [Summary of the changes made to this file, if any]
+      - [Important Code Snippet]
+   - [File Name 2]
+      - [Important Code Snippet]
+   - [...]
 
 4. Errors and fixes:
-   - [Error]: [How fixed]
+    - [Detailed description of error 1]:
+      - [How you fixed the error]
+      - [User feedback on the error if any]
+    - [...]
 
 5. Problem Solving:
-   [Description]
+   [Description of solved problems and ongoing troubleshooting]
 
 6. All user messages:
-   - [Message]
+    - [Detailed non tool use user message]
+    - [...]
 
 7. Pending Tasks:
-   - [Task]
+   - [Task 1]
+   - [Task 2]
+   - [...]
 
 8. Current Work:
-   [Description]
+   [Precise description of current work]
 
 9. Optional Next Step:
-   [Next step]
-</summary>`;
+   [Optional Next step to take]
+
+</summary>
+</example>
+
+Please provide your summary based on the conversation so far, following this structure and ensuring precision and thoroughness in your response. Keep your summary under approximately ${maxSummaryTokens} tokens.`;
+}
 
 export interface CompactResult {
   messages: Message[];
@@ -78,6 +114,8 @@ export interface CompactResult {
   postCompactCount: number;
   boundaryMessage?: CompactBoundaryMessage;
   summaryMessage?: UserMessage;
+  /** Messages that were preserved from before compaction (already in storage) */
+  preservedMessages?: Message[];
 }
 
 export interface CompactManagerOptions {
@@ -214,6 +252,68 @@ export class CompactManager {
   }
 
   /**
+   * Calculate the number of messages to keep after compaction.
+   * Finds the maximum N such that: boundary + summary + last N messages < threshold / 3
+   */
+  private calculateMessagesToKeep(
+    messages: Message[],
+    summaryContent: string
+  ): Message[] {
+    const targetTokens = Math.floor(this.threshold / 3);
+    const preCompactCount = estimateTotalTokens(messages);
+
+    // Create boundary and summary messages for estimation
+    const boundaryMessage: CompactBoundaryMessage = {
+      role: 'user',
+      content: `[Compact Boundary] Type: auto, Pre-compact tokens: ${preCompactCount}`,
+      type: 'compact_boundary',
+      compactType: 'auto',
+      preCompactTokens: preCompactCount,
+      timestamp: Date.now(),
+    };
+
+    const summaryMessage: UserMessage = {
+      role: 'user',
+      content: summaryContent,
+      timestamp: Date.now(),
+    };
+
+    // Base tokens (boundary + summary)
+    const baseTokens = estimateTokens(boundaryMessage) + estimateTokens(summaryMessage) + 8; // +8 for message overhead
+
+    // Filter out existing compact boundary messages from candidates
+    const candidateMessages = messages.filter(m => !isCompactBoundaryMessage(m));
+
+    // Binary search for optimal N
+    let left = 0;
+    let right = candidateMessages.length;
+    let bestN = 0;
+
+    while (left <= right) {
+      const mid = Math.floor((left + right) / 2);
+      const messagesToTest = candidateMessages.slice(-mid);
+      const tokensForMessages = messagesToTest.reduce((sum, m) => sum + estimateTokens(m) + 4, 0);
+      const totalTokens = baseTokens + tokensForMessages;
+
+      if (totalTokens < targetTokens) {
+        bestN = mid;
+        left = mid + 1;
+      } else {
+        right = mid - 1;
+      }
+    }
+
+    // Always keep at least 1 message if possible
+    if (bestN === 0 && candidateMessages.length > 0) {
+      bestN = 1;
+    }
+
+    const result = candidateMessages.slice(-bestN);
+    this.logger.info(`Calculated messages to keep: ${result.length} (target: <${targetTokens} tokens)`);
+    return result;
+  }
+
+  /**
    * Try Session Memory compaction (Strategy 1)
    */
   private async trySessionMemoryCompact(
@@ -238,11 +338,12 @@ export class CompactManager {
       }
 
       const preCompactCount = estimateTotalTokens(messages);
+      const summaryContent = `[Session Summary]\n\n${sessionMemory}`;
 
-      // Keep last 10 messages (excluding compact boundary messages)
-      const messagesToKeep = messages.slice(-10).filter(m => !isCompactBoundaryMessage(m));
+      // Calculate messages to keep based on target token limit
+      const messagesToKeep = this.calculateMessagesToKeep(messages, summaryContent);
 
-      // Create boundary message (as user message since Anthropic API doesn't allow system in messages array)
+      // Create boundary message
       const boundaryMessage: CompactBoundaryMessage = {
         role: 'user',
         content: `[Compact Boundary] Type: auto, Pre-compact tokens: ${preCompactCount}`,
@@ -252,10 +353,10 @@ export class CompactManager {
         timestamp: Date.now(),
       };
 
-      // Create summary message from session memory
+      // Create summary message
       const summaryMessage: UserMessage = {
         role: 'user',
-        content: `[Session Summary]\n\n${sessionMemory}`,
+        content: summaryContent,
         timestamp: Date.now(),
       };
 
@@ -276,6 +377,7 @@ export class CompactManager {
         postCompactCount,
         boundaryMessage,
         summaryMessage,
+        preservedMessages: messagesToKeep,
       };
     } catch (error) {
       this.logger.warn('Session memory compact failed:', error);
@@ -330,14 +432,17 @@ export class CompactManager {
         conversation.push(`${role.toUpperCase()}: ${content.slice(0, 2000)}`);
       }
 
-      const prompt = COMPACT_PROMPT_TEMPLATE + '\n\nConversation to summarize:\n' + conversation.join('\n\n');
+      // Calculate max summary tokens as 1/3 of threshold
+      const maxSummaryTokens = Math.floor(this.threshold / 3);
+
+      const prompt = getCompactPrompt(maxSummaryTokens) + '\n\nConversation to summarize:\n' + conversation.join('\n\n');
 
       this.logger.info('Generating LLM summary for compaction...');
 
       const response = await this.client.messages.create({
         model: this.model,
         messages: [{ role: 'user', content: prompt }],
-        max_tokens: MAX_OUTPUT_TOKENS_FOR_SUMMARY,
+        max_tokens: maxSummaryTokens,
       });
 
       // Extract text content
@@ -375,11 +480,12 @@ export class CompactManager {
     }
 
     const preCompactCount = estimateTotalTokens(messages);
+    const summaryContent = `[Context Summary]\n\n${summary}`;
 
-    // Keep last 10 messages (excluding compact boundary messages)
-    const messagesToKeep = messages.slice(-10).filter(m => !isCompactBoundaryMessage(m));
+    // Calculate messages to keep based on target token limit
+    const messagesToKeep = this.calculateMessagesToKeep(messages, summaryContent);
 
-    // Create boundary message (as user message since Anthropic API doesn't allow system in messages array)
+    // Create boundary message
     const boundaryMessage: CompactBoundaryMessage = {
       role: 'user',
       content: `[Compact Boundary] Type: auto, Pre-compact tokens: ${preCompactCount}`,
@@ -392,7 +498,7 @@ export class CompactManager {
     // Create summary message
     const summaryMessage: UserMessage = {
       role: 'user',
-      content: `[Context Summary]\n\n${summary}`,
+      content: summaryContent,
       timestamp: Date.now(),
     };
 
@@ -413,6 +519,7 @@ export class CompactManager {
       postCompactCount,
       boundaryMessage,
       summaryMessage,
+      preservedMessages: messagesToKeep,
     };
   }
 

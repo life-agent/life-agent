@@ -27,6 +27,8 @@ export interface Session {
 export interface SessionStorage {
   loadSession(sessionId: string): Session | null;
   saveSession(session: Session): void;
+  appendMessage(sessionId: string, message: Message): void;
+  appendMessages(sessionId: string, messages: Message[]): void;
   listSessions(): { id: string; metadata: SessionMetadata; updatedAt: number }[];
   deleteSession(sessionId: string): void;
   logLlmRequest(sessionId: string, request: Record<string, unknown>): void;
@@ -142,7 +144,9 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
       }
 
       try {
-        // Build metadata line
+        // For initial save: write metadata + all messages
+        // For existing session: this should not be used for appending messages
+        // Use appendMessage/appendMessages instead
         const metadata = {
           createdAt: session.createdAt,
           updatedAt: session.updatedAt,
@@ -156,11 +160,56 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
           ...session.messages.map(msg => JSON.stringify(msg)),
         ];
 
-        writeFileSync(path, lines.join('\n') + '\n', 'utf-8');
+        // Use append mode if file exists (for resume), otherwise create new
+        const mode = existsSync(path) ? 'a' : 'w';
+        if (mode === 'w') {
+          writeFileSync(path, lines.join('\n') + '\n', 'utf-8');
+        } else {
+          // File exists, append only new messages
+          // This handles the case where session is being resumed
+          appendFileSync(path, lines.slice(1).join('\n') + '\n', 'utf-8');
+        }
 
         logger?.debug(`Saved session ${session.id} with ${session.messages.length} messages to JSONL`);
       } catch (error) {
         logger?.error(`Failed to save session ${session.id}:`, error);
+        throw error;
+      }
+    },
+
+    appendMessage(sessionId: string, message: Message): void {
+      const path = getSessionPath(sessionId);
+
+      if (!existsSync(path)) {
+        logger?.error(`Cannot append message: session ${sessionId} does not exist`);
+        return;
+      }
+
+      try {
+        appendFileSync(path, JSON.stringify(message) + '\n', 'utf-8');
+        logger?.debug(`Appended message to session ${sessionId}`);
+      } catch (error) {
+        logger?.error(`Failed to append message to session ${sessionId}:`, error);
+        throw error;
+      }
+    },
+
+    appendMessages(sessionId: string, messages: Message[]): void {
+      if (messages.length === 0) return;
+
+      const path = getSessionPath(sessionId);
+
+      if (!existsSync(path)) {
+        logger?.error(`Cannot append messages: session ${sessionId} does not exist`);
+        return;
+      }
+
+      try {
+        const lines = messages.map(msg => JSON.stringify(msg));
+        appendFileSync(path, lines.join('\n') + '\n', 'utf-8');
+        logger?.debug(`Appended ${messages.length} messages to session ${sessionId}`);
+      } catch (error) {
+        logger?.error(`Failed to append messages to session ${sessionId}:`, error);
         throw error;
       }
     },
