@@ -209,6 +209,15 @@ export class Agent {
       logger: this.logger,
     });
     this.sessions.set(sessionId, session);
+
+    // Initialize session memory for new sessions
+    const sessionMemoryManager = this.queryEngine.getSessionMemoryManager();
+    if (sessionMemoryManager) {
+      sessionMemoryManager.initializeSessionMemory(sessionId).catch((error) => {
+        this.logger.error('Failed to initialize session memory:', error);
+      });
+    }
+
     return session;
   }
 
