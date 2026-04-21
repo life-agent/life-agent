@@ -22,6 +22,79 @@ Agent 处于运行状态，持续做三件事：
 
 ---
 
+## Agent 的输入输出
+
+Agent 只有两个对外接口：
+
+### 输入：`listen(message)`
+
+Room 调用此方法通知 Agent 有新消息：
+
+```
+Room.broadcast(message)
+       │
+       ▼
+agent.listen(message)     // Room 调用 Agent
+       │
+       ▼
+Agent 写入自己的 Session   // 保存起来，不立即处理
+       │
+       ▼
+等待定时循环处理
+```
+
+**Agent 不感知 Room 的存在**，只知道"有人告诉我有新消息"。
+
+### 输出：`speak(events)`
+
+Agent 想说的时候，调用构造时传入的 `speak` 回调：
+
+```
+Agent.think()
+       │
+       ▼
+调用 QueryEngine
+       │
+       ▼
+生成 SSEEvent[]           // 包含 content_delta 和 message_stop
+       │
+       ▼
+this.speak(events)        // 想说的时候调用
+       │
+       ▼
+Room 收到事件，广播给所有人
+```
+
+**事件格式**：Phase 1 和 Phase 2 保持一致，都是 `SSEEvent` 数组：
+- `content_delta`: 打字机效果
+- `tool_use`/`tool_result`: 工具调用
+- `message_stop`: 结束标记
+
+### 沉默机制
+
+如果 LLM 决定不回复，QueryEngine 只返回 `{ type: 'message_stop' }`，**没有 `content_delta`**：
+
+```
+调用 QueryEngine
+       │
+       ▼
+LLM 决定：沉默
+       │
+       ▼
+返回 [{ type: 'message_stop' }]   // 只有结束，没有内容
+       │
+       ▼
+Agent 检查：没有 content_delta？
+       │
+       是 ──► 不调用 speak()   // 沉默
+       │
+       否 ──► 调用 speak(events)  // 有回复
+```
+
+**Prompt 设计**：告诉 LLM "你可以回复，也可以选择保持沉默。不需要回复时，直接结束不要生成内容。"
+
+---
+
 ## 消息处理流程
 
 Phase 2 是**外层套一个大循环**，内层**保持 Phase 1 的小循环**不变。
@@ -153,6 +226,7 @@ Agent 自我认知："我是技术负责人，把控代码质量"
 |-------|------|
 | Session 存储 | 复用现有的 history.jsonl 格式 |
 | QueryEngine | 复用 LLM 调用、工具执行、流式输出 |
+| SSE 事件 | 输出格式保持不变，支持打字机效果 |
 | 压缩功能 | 保持不变，自动压缩历史消息 |
 | 记忆系统 | 保持不变，自动提取和注入记忆 |
 | 配置方式 | 同样的 AgentConfig，增加心跳间隔参数 |
@@ -160,7 +234,8 @@ Agent 自我认知："我是技术负责人，把控代码质量"
 | 新增点 | 说明 |
 |-------|------|
 | 定时任务 | 新增心跳循环，替代原来的同步处理 |
-| 消息队列 | Session 作为消息队列，存取分离 |
+| 输入回调 | Agent 增加 `listen()` 方法接收消息 |
+| 输出回调 | Agent 通过 `speak` 回调发出事件 |
 | 决策逻辑 | LLM Prompt 增加"是否回复"的判断选项 |
 
 ---

@@ -88,6 +88,56 @@
 
 ---
 
+## 并发处理
+
+多个 Agent 同时回复、多个用户同时发消息，**按到达顺序依次写入**，不特殊处理冲突。和群聊里多人同时发消息一样，先到先写，时间戳定序。
+
+---
+
+## Room 与 Agent 的交互
+
+### Room 发送消息给 Agent
+
+```
+Room 收到新消息
+    │
+    ├──► 写入 Room 的 history.jsonl
+    │
+    ├──► 广播给在线用户（SSE）
+    │
+    └──► 调用 Agent.onMessage(message)
+              │
+              ▼
+         Agent 写入自己的 Session
+         （Agent 不感知 Room 的存在）
+```
+
+**Agent 接口**：
+- `onMessage(message)`: Room 调用，通知 Agent 有新消息
+- `message` 包含 `sessionId`（即 Room ID），Agent 据此找到自己的 Session
+
+### Agent 发送消息给 Room
+
+```
+Agent 生成回复（或主动发言）
+    │
+    ▼
+调用 Room.postMessage(message)
+    │
+    ▼
+Room 写入自己的 history.jsonl
+    │
+    ├──► 广播给用户
+    └──► 通知其他 Agent
+```
+
+**存储职责分离**：
+- Room 只写 `rooms/{roomId}/history.jsonl`
+- Agent 只写 `agents/{agentId}/sessions/{roomId}/history.jsonl`
+- 互不干扰，各管各的
+
+---
+
 ## 存储结构示例
 
 ```
