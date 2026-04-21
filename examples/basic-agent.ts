@@ -8,6 +8,8 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { Agent, getDefaultTools } from '../src/index.js';
+import { RoomManager } from '../src/room-manager.js';
+import { registerRoomRoutes } from '../src/room-routes.js';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -22,6 +24,14 @@ await app.register(cors, {
   origin: true,
   credentials: true,
 });
+
+// Create RoomManager for Phase 2
+const roomManager = new RoomManager({
+  rootDir: process.env.LIFE_AGENT_ROOT || `${process.env.HOME}/.life`,
+});
+
+// Register Room routes (Phase 2)
+registerRoomRoutes(app, { roomManager });
 
 // Create three agents (no port = no built-in server)
 // They will be mounted to the external Fastify server

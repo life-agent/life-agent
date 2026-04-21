@@ -6,13 +6,17 @@ import { QueryEngine } from './query-engine.js';
 import { Session } from './session.js';
 import { createSessionStorage, type SessionStorage } from './session-storage.js';
 import { getDefaultTools, buildTool } from './tools/index.js';
-import type { Tool, AgentConfig, Logger } from './types.js';
+import type { Tool, AgentConfig, Logger, UserMessage } from './types.js';
 import { createFileLogger } from './utils/logger.js';
 import { getAgentDataDir, getLifeAgentRootDir } from './utils/paths.js';
 import { createServer, registerAgentRoutes, type AgentServer } from './server.js';
 import type { FastifyInstance } from 'fastify';
 import { MemoryManager } from './memory.js';
 import { SessionMemoryManager } from './session-memory.js';
+import type { RoomMessage, RoomAgent } from './room-types.js';
+import type { SSEEvent } from './types.js';
+import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
+import { join } from 'path';
 
 export { buildTool };
 export { getDefaultTools };
@@ -21,7 +25,29 @@ export { MemoryManager };
 export { SessionMemoryManager };
 export { registerAgentRoutes };
 
-export class Agent {
+/**
+ * Session state for Phase 2
+ */
+interface SessionState {
+  status: 'active' | 'paused';
+  lastProcessedAt: number;
+  lastMessageAt: number;
+}
+
+/**
+ * Session heartbeat handler
+ */
+interface SessionHeartbeat {
+  sessionId: string;
+  intervalId?: ReturnType<typeof setInterval>;
+  state: SessionState;
+}
+
+/**
+ * Agent - Main entry point for Phase 2
+ * Implements RoomAgent interface for Room interaction
+ */
+export class Agent implements RoomAgent {
   agentId: string;
   name: string;
   apiKey: string;
@@ -40,6 +66,27 @@ export class Agent {
   server?: AgentServer;
   private enableWebUI: boolean;
   memoryManager?: MemoryManager;
+
+  /**
+   * Speak callback - set by Room to receive Agent output
+   * Agent calls this when it wants to send a message
+   */
+  speak?: (sessionId: string, events: SSEEvent[]) => void;
+
+  /**
+   * Session heartbeats - each session has its own loop
+   */
+  private sessionHeartbeats: Map<string, SessionHeartbeat> = new Map();
+
+  /**
+   * Heartbeat interval in milliseconds (default: 10 seconds)
+   */
+  private heartbeatInterval: number = 10000;
+
+  /**
+   * Max idle time before proactive check (default: 5 minutes)
+   */
+  private maxIdleTime: number = 5 * 60 * 1000;
 
   constructor(config: AgentConfig) {
     this.agentId = config.agentId;
@@ -281,5 +328,240 @@ export class Agent {
       this.logger.info(`Deleted memory: ${name}`);
     }
     return result;
+  }
+
+  /**
+   * Listen - called by Room when new message arrives (Phase 2)
+   * @param message Room message
+   * @param sessionId Session ID (same as roomId)
+   */
+  listen(message: RoomMessage, sessionId: string): void {
+    this.logger.info(`Received message in session ${sessionId}: ${message.content.slice(0, 50)}...`);
+
+    // Get or create session
+    const session = this.getSession(sessionId);
+
+    // Convert RoomMessage to internal Message format and append to session
+    const internalMessage: UserMessage = {
+      role: 'user',
+      content: message.content,
+      timestamp: message.createdAt,
+    };
+
+    // Add message to session
+    session.messages.push(internalMessage);
+
+    // Save session
+    session.save();
+
+    // Initialize or update heartbeat for this session
+    this.initializeSessionHeartbeat(sessionId);
+    this.updateSessionState(sessionId, { lastMessageAt: message.createdAt });
+
+    this.logger.info(`Message stored in session ${sessionId}, heartbeat will process`);
+  }
+
+  /**
+   * Initialize heartbeat loop for a session
+   */
+  private initializeSessionHeartbeat(sessionId: string): void {
+    if (this.sessionHeartbeats.has(sessionId)) {
+      return; // Already initialized
+    }
+
+    // Load or create session state
+    const state = this.loadSessionState(sessionId);
+
+    // Create heartbeat handler
+    const heartbeat: SessionHeartbeat = {
+      sessionId,
+      state,
+    };
+
+    // Start heartbeat loop
+    heartbeat.intervalId = setInterval(() => {
+      this.heartbeatTick(sessionId);
+    }, this.heartbeatInterval);
+
+    this.sessionHeartbeats.set(sessionId, heartbeat);
+    this.logger.info(`Started heartbeat for session ${sessionId}`);
+  }
+
+  /**
+   * Load session state from meta.json
+   */
+  private loadSessionState(sessionId: string): SessionState {
+    const sessionDir = join(this.dataDir, 'sessions', sessionId);
+    const metaPath = join(sessionDir, 'meta.json');
+
+    if (existsSync(metaPath)) {
+      try {
+        const content = readFileSync(metaPath, 'utf-8');
+        const meta = JSON.parse(content);
+        return {
+          status: meta.status || 'active',
+          lastProcessedAt: meta.lastProcessedAt || 0,
+          lastMessageAt: meta.lastMessageAt || 0,
+        };
+      } catch (error) {
+        this.logger.error(`Failed to load session state for ${sessionId}:`, error);
+      }
+    }
+
+    // Default state
+    return {
+      status: 'active',
+      lastProcessedAt: 0,
+      lastMessageAt: 0,
+    };
+  }
+
+  /**
+   * Save session state to meta.json
+   */
+  private saveSessionState(sessionId: string, state: SessionState): void {
+    const sessionDir = join(this.dataDir, 'sessions', sessionId);
+
+    // Ensure directory exists
+    if (!existsSync(sessionDir)) {
+      mkdirSync(sessionDir, { recursive: true });
+    }
+
+    const metaPath = join(sessionDir, 'meta.json');
+    writeFileSync(metaPath, JSON.stringify(state, null, 2), 'utf-8');
+  }
+
+  /**
+   * Update session state
+   */
+  private updateSessionState(sessionId: string, updates: Partial<SessionState>): void {
+    const heartbeat = this.sessionHeartbeats.get(sessionId);
+    if (!heartbeat) return;
+
+    heartbeat.state = { ...heartbeat.state, ...updates };
+    this.saveSessionState(sessionId, heartbeat.state);
+  }
+
+  /**
+   * Heartbeat tick - called every interval
+   */
+  private async heartbeatTick(sessionId: string): Promise<void> {
+    const heartbeat = this.sessionHeartbeats.get(sessionId);
+    if (!heartbeat) return;
+
+    const { state } = heartbeat;
+
+    // Check if paused
+    if (state.status === 'paused') {
+      this.logger.debug(`Session ${sessionId} is paused, skipping`);
+      return;
+    }
+
+    // Check trigger conditions:
+    // 1. Has new messages (lastMessageAt > lastProcessedAt)
+    // 2. Idle time exceeded (now - lastProcessedAt > maxIdleTime)
+    const now = Date.now();
+    const hasNewMessages = state.lastMessageAt > state.lastProcessedAt;
+    const idleTimeExceeded = now - state.lastProcessedAt > this.maxIdleTime;
+
+    if (!hasNewMessages && !idleTimeExceeded) {
+      return; // No need to process
+    }
+
+    this.logger.info(`Processing session ${sessionId} (newMessages: ${hasNewMessages}, idleExceeded: ${idleTimeExceeded})`);
+
+    // Process the session
+    await this.processSession(sessionId);
+
+    // Update last processed time
+    this.updateSessionState(sessionId, { lastProcessedAt: now });
+  }
+
+  /**
+   * Process session messages - called by heartbeat loop (Phase 2)
+   */
+  private async processSession(sessionId: string): Promise<void> {
+    const session = this.getSession(sessionId);
+
+    // Get unprocessed messages
+    const heartbeat = this.sessionHeartbeats.get(sessionId);
+    const lastProcessedAt = heartbeat?.state.lastProcessedAt || 0;
+    const unprocessedMessages = session.messages.filter(
+      (m) => (m.timestamp || 0) > lastProcessedAt
+    );
+
+    if (unprocessedMessages.length === 0 && !this.shouldProactivelySpeak(sessionId)) {
+      this.logger.info(`No unprocessed messages in session ${sessionId}, skipping`);
+      return;
+    }
+
+    // Prepare input for QueryEngine
+    // For proactive speaking, we might have no new messages
+    const userInput = unprocessedMessages.map((m) => m.content).join('\n') || ' ';
+
+    this.logger.info(`Calling QueryEngine for session ${sessionId}...`);
+
+    try {
+      // Stream events from QueryEngine
+      const events: SSEEvent[] = [];
+
+      for await (const event of session.stream(userInput, this.dataDir)) {
+        events.push(event);
+      }
+
+      // Check if there's any content in the response
+      const hasContent = events.some(
+        (e) => e.type === 'content_block_delta' && e.delta?.text
+      );
+
+      if (hasContent && this.speak) {
+        // Agent wants to speak
+        this.speak(sessionId, events);
+        this.logger.info(`Agent spoke in session ${sessionId}`);
+      } else {
+        // Agent chose silence
+        this.logger.info(`Agent remained silent in session ${sessionId}`);
+      }
+    } catch (error) {
+      this.logger.error(`Failed to process session ${sessionId}:`, error);
+    }
+  }
+
+  /**
+   * Check if Agent should proactively speak
+   * This will be enhanced with self-awareness logic in the future
+   */
+  private shouldProactivelySpeak(_sessionId: string): boolean {
+    // For now, always return false to keep it simple
+    // In the future, this will check self-awareness conditions
+    return false;
+  }
+
+  /**
+   * Pause a session
+   */
+  pauseSession(sessionId: string): void {
+    this.updateSessionState(sessionId, { status: 'paused' });
+    this.logger.info(`Session ${sessionId} paused`);
+  }
+
+  /**
+   * Resume a session
+   */
+  resumeSession(sessionId: string): void {
+    this.updateSessionState(sessionId, { status: 'active' });
+    this.logger.info(`Session ${sessionId} resumed`);
+  }
+
+  /**
+   * Stop heartbeat for a session
+   */
+  stopSessionHeartbeat(sessionId: string): void {
+    const heartbeat = this.sessionHeartbeats.get(sessionId);
+    if (heartbeat?.intervalId) {
+      clearInterval(heartbeat.intervalId);
+      this.sessionHeartbeats.delete(sessionId);
+      this.logger.info(`Stopped heartbeat for session ${sessionId}`);
+    }
   }
 }

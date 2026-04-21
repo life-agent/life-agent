@@ -1,5 +1,16 @@
 // Types for Life Agent WebUI
 
+// Room Message Types (Phase 2)
+export interface RoomMessage {
+  id: string
+  roomId: string
+  senderId: string
+  senderType: 'user' | 'agent' | 'system'
+  content: string
+  createdAt: number
+  parentId?: string
+}
+
 export interface Session {
   id: string
   name?: string
@@ -34,6 +45,7 @@ export type SSEEventType =
   | 'tool_result'
   | 'compact_complete'
   | 'error'
+  | 'message' // Phase 2: room message event
 
 export interface SSEEvent {
   type: SSEEventType
