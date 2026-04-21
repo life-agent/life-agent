@@ -88,6 +88,53 @@
 
 ---
 
+## Session 状态控制
+
+每个 Agent 的 Session 有独立状态，由 Room 控制：
+
+### 状态存储
+
+Session 目录下的 `meta.json`：
+
+```json
+{
+  "status": "active" | "paused",
+  "pausedAt": 1234567890,
+  "reason": "room_paused"
+}
+```
+
+### 状态变更场景
+
+| 场景 | 操作 | 影响 |
+|-----|------|------|
+| **Room 暂停** | 管理员暂停 Room | 该 Room 内**所有 Agent**的 Session 标记为 paused |
+| **Agent 被移除** | 从 Room 参与者中移除 Agent | 该 Agent 的 Session 标记为 paused |
+| **Room 恢复** | 管理员恢复 Room | 该 Room 内所有 paused Session 恢复为 active |
+| **Agent 重新加入** | Agent 再次加入 Room | Session 恢复为 active |
+
+### Agent 行为
+
+```
+Session 心跳循环（每 10 秒）
+    │
+    ▼
+读取 meta.json
+    │
+    ▼
+status === "paused"?
+    │
+    ├── 是 ──► 跳过，什么都不做
+    └── 否 ──► 正常处理（检查新消息 / N 分钟无消息）
+```
+
+**paused 状态下**：
+- Room 的新消息**仍然写入** Agent 的 Session（客观记录，不丢消息）
+- Agent**不处理**这些消息（心跳跳过）
+- Session 恢复 active 后，从暂停点继续处理积压消息
+
+---
+
 ## 并发处理
 
 多个 Agent 同时回复、多个用户同时发消息，**按到达顺序依次写入**，不特殊处理冲突。和群聊里多人同时发消息一样，先到先写，时间戳定序。
@@ -105,36 +152,51 @@ Room 收到新消息
     │
     ├──► 广播给在线用户（SSE）
     │
-    └──► 调用 Agent.onMessage(message)
+    └──► 调用 Agent.listen(message, sessionId)
               │
               ▼
-         Agent 写入自己的 Session
-         （Agent 不感知 Room 的存在）
+         Agent 写入自己的 Session（不管状态，只存储）
+         （Agent 不感知 Room 的存在，只认 sessionId）
 ```
 
-**Agent 接口**：
-- `onMessage(message)`: Room 调用，通知 Agent 有新消息
-- `message` 包含 `sessionId`（即 Room ID），Agent 据此找到自己的 Session
+**为什么不管状态都存储**：保证消息不丢，paused 只是不处理，不是不收消息。
 
 ### Agent 发送消息给 Room
 
 ```
-Agent 生成回复（或主动发言）
+Session 心跳触发
     │
     ▼
-调用 Room.postMessage(message)
+Agent 调用 QueryEngine 生成回复
     │
     ▼
-Room 写入自己的 history.jsonl
+有 content_delta？
     │
-    ├──► 广播给用户
-    └──► 通知其他 Agent
+    ├── 否 ──► 沉默，结束
+    └── 是 ──► Agent.speak(sessionId, events)
+                    │
+                    ▼
+              Room 根据 sessionId（即 roomId）找到对应房间
+                    │
+                    ▼
+              写入 Room history.jsonl
+                    │
+                    ├──► 广播给在线用户（SSE）
+                    └──► 调用其他 Agent.listen()
 ```
 
-**存储职责分离**：
-- Room 只写 `rooms/{roomId}/history.jsonl`
-- Agent 只写 `agents/{agentId}/sessions/{roomId}/history.jsonl`
-- 互不干扰，各管各的
+**Room 负责映射**：sessionId 就是 roomId，Room 收到 speak(sessionId) 就知道要广播到哪个房间。
+
+**Agent 不感知 Room**：Agent 只认 sessionId，Room 负责 sessionId → room 的映射。
+
+### 存储职责分离
+
+| 存储 | 路径 | 说明 |
+|-----|------|------|
+| Room 历史 | `rooms/{roomId}/history.jsonl` | 客观记录，页面显示用 |
+| Agent Session | `agents/{agentId}/sessions/{roomId}/` | Agent 主观视角，含 meta.json 状态 |
+
+互不干扰，各管各的。
 
 ---
 
@@ -145,43 +207,47 @@ Room 写入自己的 history.jsonl
 ├── rooms/                          # Room 层（客观历史）
 │   └── r123/                       # 房间 r123
 │       ├── history.jsonl           # 房间完整消息历史（页面显示用）
-│       └── space/                  # 房间共享文件
+│       ├── space/                  # 房间共享文件
+│       └── meta.json               # 房间元数据（状态、参与者列表等）
 │
 └── agents/                         # Agent 层（各自视角）
     ├── a1/                         # Agent a1
     │   ├── memory/                 # Agent 跨会话记忆
     │   └── sessions/
-    │       └── r123/               # a1 在房间 r123 的 Session（Session ID = Room ID）
-    │           ├── history.jsonl   # a1 视角的消息历史（可能与房间历史不同）
+    │       └── r123/               # a1 在房间 r123 的 Session
+    │           ├── history.jsonl   # a1 视角的消息历史
     │           ├── history_llm.jsonl
     │           ├── memory/         # Session 级记忆
-    │           └── session-memory.md
+    │           ├── session-memory.md
+    │           └── meta.json       # Session 状态（active/paused）
     │       └── r456/               # a1 在房间 r456 的 Session
     │
     └── a2/                         # Agent a2
         ├── memory/
         └── sessions/
             └── r123/               # a2 在房间 r123 的 Session
-                ├── history.jsonl   # a2 视角的消息历史
+                ├── history.jsonl
                 ├── history_llm.jsonl
                 ├── memory/
-                └── session-memory.md
+                ├── session-memory.md
+                └── meta.json       # Session 状态
             └── r789/               # a2 在房间 r789 的 Session
 ```
 
 **关键点**：
 - Room 历史一份，存在 `rooms/{roomId}/`
 - 每个 Agent 在每个 Room 有自己的 Session，存在 `agents/{agentId}/sessions/{roomId}/`
-- Session ID = Room ID，但每个 Agent 独立存储
+- Session 含 `meta.json` 控制 active/paused 状态
+- Session ID = Room ID，但每个 Agent 独立存储、独立控制
 
 | Phase 1 | Phase 2 |
 |---------|---------|
-| 一个 Session 就是全部 | Session 只是 Agent 的视角 |
+| 一个 Session 就是全部 | Session 只是 Agent 的视角，有独立状态 |
 | 用户直接和 Session 交互 | 用户和 Room 交互，Room 驱动 Session |
 | 单聊（1 用户 + 1 Agent） | 群聊（N 用户 + M Agent） |
 | Session 存储即显示 | Room 存储负责显示，Session 负责 Agent 处理 |
 
-Phase 1 的代码不用改，只是多包了一层 Room 来协调多个 Session。
+Phase 1 的代码不用改，只是多包了一层 Room 来协调多个 Session，每个 Session 可独立暂停/恢复。
 
 ---
 
