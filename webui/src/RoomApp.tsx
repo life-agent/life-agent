@@ -27,6 +27,7 @@ function App() {
   useEffect(() => {
     const loadRooms = async () => {
       try {
+        // Load rooms and messages in parallel with SSE connection
         const response = await fetch(buildRootUrl('/api/rooms'))
         if (response.ok) {
           const data = await response.json()
@@ -39,17 +40,17 @@ function App() {
               createdAt: Date.now(),
             }))
 
+            // Set rooms and active room immediately for faster SSE connection
             setRooms(loadedRooms)
             setActiveRoomId(loadedRooms[0].id)
 
-            // Load messages for each room
+            // Load messages in background (don't block UI)
             const messagesMap: Record<string, Message[]> = {}
             for (const r of apiRooms) {
               try {
                 const msgResponse = await fetch(buildRootUrl(`/api/rooms/${r.id}/messages`))
                 if (msgResponse.ok) {
                   const msgData = await msgResponse.json()
-                  // Convert room messages to UI format
                   const uiMessages: Message[] = []
                   for (const msg of msgData.messages || []) {
                     uiMessages.push({

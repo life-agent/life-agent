@@ -132,6 +132,9 @@ export function registerRoomRoutes(
       Connection: 'keep-alive',
     });
 
+    // Flush headers immediately to establish connection
+    reply.raw.write(':ok\n\n');
+
     // Send missed messages if reconnected
     if (lastMessageId) {
       const missedMessages = room.getMessagesAfter(lastMessageId);

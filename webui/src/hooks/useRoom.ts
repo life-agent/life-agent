@@ -185,18 +185,20 @@ export function useRoom(options: UseRoomOptions) {
     return () => {
       disconnect()
     }
-  }, [connect, disconnect])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reconnect when roomId changes
   useEffect(() => {
-    if (roomIdRef.current !== options.roomId) {
+    const currentRoomId = options.roomId
+    if (roomIdRef.current !== currentRoomId) {
       // Reset state when room changes
       receivedMessageIds.current.clear()
       lastMessageIdRef.current = undefined
       disconnect()
       connect()
+      roomIdRef.current = currentRoomId
     }
-  }, [options.roomId, connect, disconnect])
+  }, [options.roomId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     isConnected,
