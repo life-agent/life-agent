@@ -5,6 +5,7 @@ export interface RoomMessage {
   id: string
   roomId: string
   senderId: string
+  senderName: string
   senderType: 'user' | 'agent' | 'system'
   content: string
   createdAt: number
@@ -20,6 +21,8 @@ export interface Session {
 export interface Message {
   id: string
   role: 'user' | 'assistant'
+  senderId?: string
+  senderName?: string
   content: string
   isStreaming?: boolean
   timestamp?: number

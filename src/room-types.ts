@@ -12,8 +12,10 @@ export interface RoomMessage {
   id: string;
   /** Room ID (session ID) */
   roomId: string;
-  /** Sender ID */
+  /** Sender ID (agentId for agents, userId for users) */
   senderId: string;
+  /** Sender display name/nickname */
+  senderName: string;
   /** Sender type */
   senderType: 'user' | 'agent' | 'system';
   /** Message content */
@@ -109,8 +111,10 @@ import type { Logger } from './types.js';
 export interface RoomAgent {
   /** Agent ID */
   agentId: string;
+  /** Agent display name/nickname */
+  name: string;
   /** Called when new message arrives */
   listen: (message: RoomMessage, sessionId: string) => void;
-  /** Speak callback - will be set by Room */
-  speak?: (sessionId: string, events: SSEEvent[]) => void;
+  /** Speak callback - will be set by Room. senderId is the agentId */
+  speak?: (sessionId: string, events: SSEEvent[], senderId: string) => void;
 }

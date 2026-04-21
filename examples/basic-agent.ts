@@ -80,15 +80,22 @@ agent1.mount(app);
 agent2.mount(app);
 agent3.mount(app);
 
+// Register agents to RoomManager for Phase 2
+// This allows agents to participate in rooms
+roomManager.registerAgent('default-room', agent1);
+roomManager.registerAgent('default-room', agent2);
+roomManager.registerAgent('default-room', agent3);
+
 // Add root route showing all agents
 app.get('/', async () => {
   return {
-    message: 'Multi-Agent Server',
+    message: 'Multi-Agent Server (Phase 2)',
     agents: [
       { id: agent1.agentId, name: agent1.name, url: '/coder/' },
       { id: agent2.agentId, name: agent2.name, url: '/writer/' },
       { id: agent3.agentId, name: agent3.name, url: '/researcher/' },
     ],
+    rooms: roomManager.listRooms(),
   };
 });
 

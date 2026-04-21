@@ -3,11 +3,11 @@ import { RoomContainer } from './components/RoomContainer'
 import { SessionSidebar } from './components/SessionSidebar'
 import type { Session, Message } from './types'
 import { generateId } from './lib/id'
-import { buildUrl } from './lib/path'
+import { buildRootUrl } from './lib/path'
 import { Plus } from 'lucide-react'
 
 interface ApiRoom {
-  room_id: string
+  id: string
   status: 'active' | 'paused'
   message_count?: number
   participants?: { id: string; type: 'user' | 'agent' }[]
@@ -27,15 +27,15 @@ function App() {
   useEffect(() => {
     const loadRooms = async () => {
       try {
-        const response = await fetch(buildUrl('/api/rooms'))
+        const response = await fetch(buildRootUrl('/api/rooms'))
         if (response.ok) {
           const data = await response.json()
           const apiRooms: ApiRoom[] = data.rooms || []
 
           if (apiRooms.length > 0) {
             const loadedRooms: Session[] = apiRooms.map((r: ApiRoom) => ({
-              id: r.room_id,
-              name: `Room ${r.room_id.slice(0, 8)}`,
+              id: r.id,
+              name: `Room ${r.id.slice(0, 8)}`,
               createdAt: Date.now(),
             }))
 
@@ -46,7 +46,7 @@ function App() {
             const messagesMap: Record<string, Message[]> = {}
             for (const r of apiRooms) {
               try {
-                const msgResponse = await fetch(buildUrl(`/api/rooms/${r.room_id}/messages`))
+                const msgResponse = await fetch(buildRootUrl(`/api/rooms/${r.id}/messages`))
                 if (msgResponse.ok) {
                   const msgData = await msgResponse.json()
                   // Convert room messages to UI format
@@ -54,15 +54,17 @@ function App() {
                   for (const msg of msgData.messages || []) {
                     uiMessages.push({
                       id: msg.id,
-                      role: msg.senderType === 'user' ? 'user' : 'assistant',
+                      role: msg.sender_type === 'user' ? 'user' : 'assistant',
+                      senderId: msg.sender_id,
+                      senderName: msg.sender_name,
                       content: msg.content,
                       timestamp: msg.createdAt,
                     })
                   }
-                  messagesMap[r.room_id] = uiMessages
+                  messagesMap[r.id] = uiMessages
                 }
               } catch (e) {
-                console.error(`Failed to load messages for room ${r.room_id}:`, e)
+                console.error(`Failed to load messages for room ${r.id}:`, e)
               }
             }
             setRoomMessages(messagesMap)
@@ -88,7 +90,7 @@ function App() {
 
     // Create room on server
     try {
-      const response = await fetch(buildUrl(`/api/rooms/${roomId}`), {
+      const response = await fetch(buildRootUrl(`/api/rooms/${roomId}`), {
         method: 'GET',
       })
       if (!response.ok) {
@@ -115,7 +117,7 @@ function App() {
   const deleteRoom = useCallback(async (roomId: string) => {
     // Delete room on server
     try {
-      await fetch(buildUrl(`/api/rooms/${roomId}`), {
+      await fetch(buildRootUrl(`/api/rooms/${roomId}`), {
         method: 'DELETE',
       })
     } catch (e) {

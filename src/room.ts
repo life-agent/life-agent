@@ -154,8 +154,8 @@ export class Room {
     this.agents.set(agent.agentId, agent);
 
     // Set up speak callback for the agent
-    agent.speak = (sessionId: string, events: SSEEvent[]) => {
-      this.handleAgentSpeak(sessionId, events);
+    agent.speak = (sessionId: string, events: SSEEvent[], senderId: string) => {
+      this.handleAgentSpeak(sessionId, events, senderId);
     };
 
     // Add as participant if not already
@@ -167,7 +167,7 @@ export class Room {
   /**
    * Handle agent speak callback
    */
-  private handleAgentSpeak(sessionId: string, events: SSEEvent[]): void {
+  private handleAgentSpeak(sessionId: string, events: SSEEvent[], senderId: string): void {
     // sessionId is the roomId
     if (sessionId !== this.roomId) {
       this.logger.warn(`Agent speak to wrong room: ${sessionId}`);
@@ -187,11 +187,13 @@ export class Room {
       return;
     }
 
-    // Create message
+    // Create message with correct senderId and senderName
+    const agent = this.agents.get(senderId);
     const message: RoomMessage = {
       id: this.generateMessageId(),
       roomId: this.roomId,
-      senderId: 'agent', // Will be filled by caller
+      senderId, // Use the actual agentId
+      senderName: agent?.name || senderId, // Use agent name or fallback to ID
       senderType: 'agent',
       content,
       createdAt: Date.now(),

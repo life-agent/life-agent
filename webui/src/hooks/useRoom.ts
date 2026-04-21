@@ -1,6 +1,6 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
 import type { SSEEvent, ContentBlockDeltaEvent, ContentBlockStartEvent, ToolResultEvent, RoomMessage } from '../types'
-import { buildUrl } from '../lib/path'
+import { buildRootUrl } from '../lib/path'
 
 interface UseRoomOptions {
   roomId: string
@@ -20,21 +20,20 @@ interface UseRoomOptions {
  */
 export function useRoom(options: UseRoomOptions) {
   const [isConnected, setIsConnected] = useState(false)
-  const [lastMessageId, setLastMessageId] = useState<string | undefined>(undefined)
   const eventSourceRef = useRef<EventSource | null>(null)
-  const reconnectTimerRef = useRef<NodeJS.Timeout | null>(null)
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const receivedMessageIds = useRef<Set<string>>(new Set())
+  const lastMessageIdRef = useRef<string | undefined>(undefined)
+  const optionsRef = useRef(options)
+  const roomIdRef = useRef(options.roomId)
+  const userIdRef = useRef(options.userId)
 
-  // Build SSE URL with lastMessageId for replay
-  const buildSSEUrl = useCallback(() => {
-    const params = new URLSearchParams({
-      user_id: options.userId || 'anonymous',
-    })
-    if (lastMessageId) {
-      params.append('last_message_id', lastMessageId)
-    }
-    return buildUrl(`/api/rooms/${options.roomId}/events?${params.toString()}`)
-  }, [options.roomId, options.userId, lastMessageId])
+  // Update refs when options change
+  useEffect(() => {
+    optionsRef.current = options
+    roomIdRef.current = options.roomId
+    userIdRef.current = options.userId
+  })
 
   // Connect to SSE
   const connect = useCallback(() => {
@@ -43,7 +42,15 @@ export function useRoom(options: UseRoomOptions) {
       return
     }
 
-    const url = buildSSEUrl()
+    // Build URL with lastMessageId for replay
+    const params = new URLSearchParams({
+      user_id: userIdRef.current || 'anonymous',
+    })
+    if (lastMessageIdRef.current) {
+      params.append('last_message_id', lastMessageIdRef.current)
+    }
+    const url = buildRootUrl(`/api/rooms/${roomIdRef.current}/events?${params.toString()}`)
+
     console.log(`[Room] Connecting to: ${url}`)
 
     const eventSource = new EventSource(url)
@@ -78,41 +85,39 @@ export function useRoom(options: UseRoomOptions) {
             receivedMessageIds.current.add(message.id)
 
             // Update last message ID
-            setLastMessageId(message.id)
-            options.onMessage(message)
+            lastMessageIdRef.current = message.id
+            optionsRef.current.onMessage(message)
             break
           }
           case 'content_block_delta': {
             const deltaEvent = event as ContentBlockDeltaEvent
-            // For streaming, we need the message ID from the event context
-            // For now, associate with the last received message
-            if (options.onDelta && lastMessageId) {
-              options.onDelta(lastMessageId, deltaEvent)
+            if (optionsRef.current.onDelta && lastMessageIdRef.current) {
+              optionsRef.current.onDelta(lastMessageIdRef.current, deltaEvent)
             }
             break
           }
           case 'content_block_start': {
-            if (options.onToolStart) {
-              options.onToolStart(event as ContentBlockStartEvent)
+            if (optionsRef.current.onToolStart) {
+              optionsRef.current.onToolStart(event as ContentBlockStartEvent)
             }
             break
           }
           case 'tool_result': {
-            if (options.onToolResult) {
-              options.onToolResult(event as ToolResultEvent)
+            if (optionsRef.current.onToolResult) {
+              optionsRef.current.onToolResult(event as ToolResultEvent)
             }
             break
           }
           case 'error': {
             const errorEvent = event as unknown as { error: string }
             console.error('[Room] Server error:', errorEvent)
-            options.onError(new Error(errorEvent.error || 'Unknown error'))
+            optionsRef.current.onError(new Error(errorEvent.error || 'Unknown error'))
             break
           }
         }
       } catch (err) {
         console.error('[Room] Parse error:', err, e.data)
-        options.onError(err instanceof Error ? err : new Error(String(err)))
+        optionsRef.current.onError(err instanceof Error ? err : new Error(String(err)))
       }
     }
 
@@ -132,7 +137,7 @@ export function useRoom(options: UseRoomOptions) {
         connect()
       }, 3000)
     }
-  }, [buildSSEUrl, options, lastMessageId])
+  }, []) // No dependencies - uses refs
 
   // Disconnect from SSE
   const disconnect = useCallback(() => {
@@ -151,14 +156,15 @@ export function useRoom(options: UseRoomOptions) {
 
   // Send message via POST
   const sendMessage = useCallback(async (content: string, parentId?: string): Promise<void> => {
-    const url = buildUrl(`/api/rooms/${options.roomId}/messages`)
+    const url = buildRootUrl(`/api/rooms/${roomIdRef.current}/messages`)
 
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         content,
-        sender_id: options.userId || 'anonymous',
+        sender_id: userIdRef.current || 'anonymous',
+        sender_name: userIdRef.current || 'Anonymous User',
         sender_type: 'user',
         parent_id: parentId,
       }),
@@ -170,7 +176,7 @@ export function useRoom(options: UseRoomOptions) {
     }
 
     console.log('[Room] Message sent:', content.slice(0, 50) + '...')
-  }, [options.roomId, options.userId])
+  }, [])
 
   // Connect on mount, disconnect on unmount
   useEffect(() => {
@@ -183,12 +189,14 @@ export function useRoom(options: UseRoomOptions) {
 
   // Reconnect when roomId changes
   useEffect(() => {
-    // Reset state when room changes
-    receivedMessageIds.current.clear()
-    setLastMessageId(undefined)
-    disconnect()
-    connect()
-  }, [options.roomId])
+    if (roomIdRef.current !== options.roomId) {
+      // Reset state when room changes
+      receivedMessageIds.current.clear()
+      lastMessageIdRef.current = undefined
+      disconnect()
+      connect()
+    }
+  }, [options.roomId, connect, disconnect])
 
   return {
     isConnected,

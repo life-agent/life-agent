@@ -3,7 +3,6 @@ import { MessageList } from './MessageList'
 import { InputArea } from './InputArea'
 import { useRoom } from '../hooks/useRoom'
 import type { Session, Message, RoomMessage, ToolUse } from '../types'
-import { generateId } from '../lib/id'
 
 interface RoomContainerProps {
   room: Session
@@ -37,6 +36,8 @@ export function RoomContainer({ room, messages, onMessagesChange }: RoomContaine
     const newMessage: Message = {
       id: roomMessage.id,
       role: roomMessage.senderType === 'user' ? 'user' : 'assistant',
+      senderId: roomMessage.senderId,
+      senderName: roomMessage.senderName,
       content: roomMessage.content,
       timestamp: roomMessage.createdAt,
     }
@@ -110,16 +111,7 @@ export function RoomContainer({ room, messages, onMessagesChange }: RoomContaine
     setStreamingContent('')
     setCurrentTool(null)
 
-    // Add user message immediately to UI
-    const userMessage: Message = {
-      id: generateId(),
-      role: 'user',
-      content,
-      timestamp: Date.now(),
-    }
-
-    onMessagesChange((prev) => [...prev, userMessage])
-
+    // Don't add user message here - it will come via SSE with server-assigned ID
     try {
       await sendMessage(content)
     } catch (error) {
@@ -127,7 +119,7 @@ export function RoomContainer({ room, messages, onMessagesChange }: RoomContaine
       setIsSending(false)
       setIsStreaming(false)
     }
-  }, [isSending, sendMessage, onMessagesChange])
+  }, [isSending, sendMessage])
 
   const handleAbort = useCallback(() => {
     disconnect()

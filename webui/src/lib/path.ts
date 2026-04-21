@@ -6,3 +6,9 @@ export function buildUrl(path: string): string {
   // In production, prepend base path
   return basePath + path;
 }
+
+// Build root URL for global APIs (like Room API)
+export function buildRootUrl(path: string): string {
+  // Always use root path, ignore basePath
+  return path;
+}

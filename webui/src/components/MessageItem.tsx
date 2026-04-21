@@ -36,6 +36,9 @@ export function MessageItem({ message, currentTool }: MessageItemProps) {
   const endTimeStr = formatTime(message.endTime)
   const durationStr = formatDuration(message.startTime || message.timestamp, message.endTime)
 
+  // Get display name: senderName > senderId > default
+  const displayName = message.senderName || message.senderId || (isUser ? 'User' : 'Agent')
+
   return (
     <div className="flex gap-3 flex-row">
       <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
@@ -49,6 +52,10 @@ export function MessageItem({ message, currentTool }: MessageItemProps) {
       </div>
 
       <div className="flex-1 max-w-[80%] text-left">
+        {/* Sender name */}
+        <div className="text-xs text-gray-500 mb-1 font-medium">
+          {displayName}
+        </div>
         <div className={`inline-block rounded-lg px-4 py-2 ${
           isUser
             ? 'bg-blue-500 text-white'

@@ -55,6 +55,7 @@ describe('Phase 2 Integration', () => {
         id: 'msg-001',
         roomId: 'test-room',
         senderId: 'user1',
+        senderName: 'User One',
         senderType: 'user',
         content: 'Hello',
         createdAt: Date.now(),
@@ -74,6 +75,7 @@ describe('Phase 2 Integration', () => {
         id: 'msg-001',
         roomId: 'test-room',
         senderId: 'user1',
+        senderName: 'User One',
         senderType: 'user',
         content: 'First',
         createdAt: Date.now(),
@@ -83,6 +85,7 @@ describe('Phase 2 Integration', () => {
         id: 'msg-002',
         roomId: 'test-room',
         senderId: 'user1',
+        senderName: 'User One',
         senderType: 'user',
         content: 'Second',
         createdAt: Date.now(),
@@ -105,6 +108,7 @@ describe('Phase 2 Integration', () => {
       // Mock agent
       const mockAgent = {
         agentId: 'agent-1',
+        name: 'Agent One',
         listen: (message: RoomMessage, sessionId: string) => {
           receivedMessages.push(message);
         },
@@ -133,6 +137,7 @@ describe('Phase 2 Integration', () => {
       // Mock agent without speak callback
       const mockAgent = {
         agentId: 'agent-1',
+        name: 'Agent One',
         listen: () => {},
       };
 
@@ -152,6 +157,7 @@ describe('Phase 2 Integration', () => {
 
       const mockAgent = {
         agentId: 'agent-1',
+        name: 'Agent One',
         listen: (message: RoomMessage) => {
           receivedMessages.push(message);
         },
@@ -220,11 +226,13 @@ describe('Phase 2 Integration', () => {
 
       const agent1 = {
         agentId: 'agent-1',
+        name: 'Agent One',
         listen: (message: RoomMessage) => agent1Messages.push(message),
       };
 
       const agent2 = {
         agentId: 'agent-2',
+        name: 'Agent Two',
         listen: (message: RoomMessage) => agent2Messages.push(message),
       };
 

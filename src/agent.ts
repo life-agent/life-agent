@@ -71,7 +71,7 @@ export class Agent implements RoomAgent {
    * Speak callback - set by Room to receive Agent output
    * Agent calls this when it wants to send a message
    */
-  speak?: (sessionId: string, events: SSEEvent[]) => void;
+  speak?: (sessionId: string, events: SSEEvent[], senderId: string) => void;
 
   /**
    * Session heartbeats - each session has its own loop
@@ -336,6 +336,13 @@ export class Agent implements RoomAgent {
    * @param sessionId Session ID (same as roomId)
    */
   listen(message: RoomMessage, sessionId: string): void {
+    // Only process user messages, not messages from other agents
+    // This prevents chain reactions in multi-agent scenarios
+    if (message.senderType === 'agent') {
+      this.logger.debug(`Ignoring message from agent ${message.senderId} in session ${sessionId}`);
+      return;
+    }
+
     this.logger.info(`Received message in session ${sessionId}: ${message.content.slice(0, 50)}...`);
 
     // Get or create session
@@ -458,29 +465,41 @@ export class Agent implements RoomAgent {
     }
 
     // Check trigger conditions:
-    // 1. Has new messages (lastMessageAt > lastProcessedAt)
-    // 2. Idle time exceeded (now - lastProcessedAt > maxIdleTime)
+    // 1. Has new messages (lastMessageAt > lastProcessedAt) - always process
+    // 2. Idle time exceeded AND proactive speaking enabled
     const now = Date.now();
     const hasNewMessages = state.lastMessageAt > state.lastProcessedAt;
     const idleTimeExceeded = now - state.lastProcessedAt > this.maxIdleTime;
 
-    if (!hasNewMessages && !idleTimeExceeded) {
-      return; // No need to process
+    if (!hasNewMessages) {
+      if (!idleTimeExceeded) {
+        return; // No new messages and idle time not exceeded
+      }
+      // Idle time exceeded - check if should proactively speak
+      if (!this.shouldProactivelySpeak(sessionId)) {
+        this.logger.debug(`Session ${sessionId} idle but proactive speaking disabled`);
+        // Update lastProcessedAt to prevent repeated idle checks
+        this.updateSessionState(sessionId, { lastProcessedAt: now });
+        return;
+      }
     }
 
-    this.logger.info(`Processing session ${sessionId} (newMessages: ${hasNewMessages}, idleExceeded: ${idleTimeExceeded})`);
+    this.logger.info(`Processing session ${sessionId} (newMessages: ${hasNewMessages}, proactive: ${!hasNewMessages && idleTimeExceeded})`);
 
     // Process the session
-    await this.processSession(sessionId);
+    const processed = await this.processSession(sessionId);
 
-    // Update last processed time
-    this.updateSessionState(sessionId, { lastProcessedAt: now });
+    // Update last processed time to the last message timestamp that was processed
+    if (processed) {
+      this.updateSessionState(sessionId, { lastProcessedAt: state.lastMessageAt });
+    }
   }
 
   /**
    * Process session messages - called by heartbeat loop (Phase 2)
+   * @returns true if processed messages, false otherwise
    */
-  private async processSession(sessionId: string): Promise<void> {
+  private async processSession(sessionId: string): Promise<boolean> {
     const session = this.getSession(sessionId);
 
     // Get unprocessed messages
@@ -490,14 +509,13 @@ export class Agent implements RoomAgent {
       (m) => (m.timestamp || 0) > lastProcessedAt
     );
 
-    if (unprocessedMessages.length === 0 && !this.shouldProactivelySpeak(sessionId)) {
+    if (unprocessedMessages.length === 0) {
       this.logger.info(`No unprocessed messages in session ${sessionId}, skipping`);
-      return;
+      return false;
     }
 
     // Prepare input for QueryEngine
-    // For proactive speaking, we might have no new messages
-    const userInput = unprocessedMessages.map((m) => m.content).join('\n') || ' ';
+    const userInput = unprocessedMessages.map((m) => m.content).join('\n');
 
     this.logger.info(`Calling QueryEngine for session ${sessionId}...`);
 
@@ -515,8 +533,8 @@ export class Agent implements RoomAgent {
       );
 
       if (hasContent && this.speak) {
-        // Agent wants to speak
-        this.speak(sessionId, events);
+        // Agent wants to speak - pass our agentId as sender
+        this.speak(sessionId, events, this.agentId);
         this.logger.info(`Agent spoke in session ${sessionId}`);
       } else {
         // Agent chose silence
@@ -525,6 +543,8 @@ export class Agent implements RoomAgent {
     } catch (error) {
       this.logger.error(`Failed to process session ${sessionId}:`, error);
     }
+
+    return true;
   }
 
   /**

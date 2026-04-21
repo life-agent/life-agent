@@ -56,6 +56,7 @@ export function registerRoomRoutes(
     const body = request.body as {
       content?: string;
       sender_id?: string;
+      sender_name?: string;
       sender_type?: 'user' | 'agent' | 'system';
       parent_id?: string;
     };
@@ -73,6 +74,7 @@ export function registerRoomRoutes(
       id: generateMessageId(),
       roomId,
       senderId,
+      senderName: body.sender_name || senderId, // Use provided name or fallback to ID
       senderType,
       content,
       createdAt: Date.now(),

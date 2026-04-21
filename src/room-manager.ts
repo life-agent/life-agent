@@ -126,6 +126,7 @@ export class RoomManager {
   postMessage(roomId: string, message: {
     id: string;
     senderId: string;
+    senderName: string;
     senderType: 'user' | 'agent' | 'system';
     content: string;
     parentId?: string;
