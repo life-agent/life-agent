@@ -29,6 +29,7 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
     if (roomMessage.senderType === 'agent') {
       setStreamingContent('')
       setIsStreaming(false)
+      setIsSending(false)
       setCurrentTool(null)
       streamingMessageIdRef.current = null
     }
@@ -116,6 +117,8 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
     // Don't add user message here - it will come via SSE with server-assigned ID
     try {
       await sendMessage(content)
+      // Reset isSending after message is successfully sent
+      setIsSending(false)
     } catch (error) {
       console.error('[RoomContainer] Send failed:', error)
       setIsSending(false)
