@@ -244,6 +244,7 @@ export interface QueryEngineConfig {
   sessionStorage?: SessionStorage;
   maxTokens?: number;
   agentId: string;
+  agentName?: string;
 }
 
 // ============================================================================

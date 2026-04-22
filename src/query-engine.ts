@@ -66,6 +66,7 @@ export class QueryEngine {
       this.memoryManager = new MemoryManager({
         rootDir: config.rootDir,
         agentId: this.agentId,
+        agentName: config.agentName,
         logger: this.logger,
       });
       this.logger.info('Memory manager initialized for auto-injection');

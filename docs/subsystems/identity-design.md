@@ -47,12 +47,9 @@ Agent 的**出厂人格配置**，定义其身份、性格、价值观的基线�
 
 自由格式的 Markdown，由用户/开发者定义结构。系统只管理文件本身，不限制内容格式。
 
+**注意：不要在 identity.md 中包含名字**。名字由 `AgentConfig.name` 定义，系统会在加载时自动注入到 System Prompt 中，并明确告知 Agent 名字不可更改。
+
 ```markdown
-# Code Assistant
-
-## 我是谁
-你是一个专业的编程助手，擅长写 clean code...
-
 ## 我的性格
 沉稳、耐心，喜欢解释原理而非直接给答案...
 
@@ -91,7 +88,16 @@ new Agent({
 
 **Agent 如何知道自己的身份**
 
-identity.md 的内容在每次对话时自动加载到 System Prompt 的最前面，Agent 始终知道自己的核心身份定义。
+系统会在加载 identity.md 时，自动在 System Prompt 中添加以下内容（位于 identity.md 内容之前）：
+
+```markdown
+## Your Name
+
+你的名字是：{AgentConfig.name}
+**重要：这个名字是系统设定的，不可更改。**
+```
+
+然后附加 identity.md 的内容。这样 Agent 始终知道自己的名字和核心身份定义，且明确知道名字不可修改。
 
 **文件位置**
 
@@ -123,9 +129,9 @@ Agent 使用 file-edit 工具直接修改 identity.md：
 
 | 维度 | 初始记忆（核心） | 经验记忆 |
 |------|------------------|----------|
-| 存储位置 | identity.md | MEMORY.md + memories/ |
-| 修改频率 | 极少（Agent 自主决定） | 频繁（自动） |
-| 修改方式 | Agent 通过文件工具 | Agent 通过文件工具 |
+| 存储位置 | identity.md + AgentConfig.name | MEMORY.md + memories/ |
+| 修改频率 | 极少（Agent 自主决定，但名字不可改） | 频繁（自动） |
+| 修改方式 | identity.md 通过文件工具；名字不可修改 | Agent 通过文件工具 |
 | 优先级 | 最高（加载到 System Prompt 最前） | 普通 |
 | 版本历史 | 无 | 无 |
 | 类比 | 人的自我认知 | 人的日常经历 |

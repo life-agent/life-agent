@@ -124,6 +124,7 @@ export class Agent implements RoomAgent {
       this.memoryManager = new MemoryManager({
         rootDir: this.rootDir,
         agentId: this.agentId,
+        agentName: this.name,
         logger: this.logger,
       });
     }
@@ -158,6 +159,7 @@ export class Agent implements RoomAgent {
       rootDir: this.rootDir,
       sessionStorage: this.sessionStorage,
       agentId: this.agentId,
+      agentName: this.name,
     });
 
     this.logger.info(`Agent '${this.name}' initialized`);

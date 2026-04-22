@@ -26,6 +26,7 @@ export interface Memory {
 export interface MemoryManagerOptions {
   rootDir: string;
   agentId: string;
+  agentName?: string;
   sessionId?: string;
   maxLines?: number;
   maxBytes?: number;
@@ -35,6 +36,7 @@ export interface MemoryManagerOptions {
 export class MemoryManager {
   private rootDir: string;
   private agentId: string;
+  private agentName?: string;
   private sessionId?: string;
   private maxLines: number;
   private maxBytes: number;
@@ -45,6 +47,7 @@ export class MemoryManager {
   constructor(options: MemoryManagerOptions) {
     this.rootDir = options.rootDir;
     this.agentId = options.agentId;
+    this.agentName = options.agentName;
     this.sessionId = options.sessionId;
     this.maxLines = options.maxLines ?? 200;
     this.maxBytes = options.maxBytes ?? 25000;
@@ -177,20 +180,27 @@ export class MemoryManager {
    */
   private loadIdentity(): string {
     const identityPath = join(this.rootDir, 'agents', this.agentId, 'identity.md');
+
+    // Build the identity header with name (immutable)
+    const identityHeader = this.agentName
+      ? `## Your Name\n\n你的名字是：${this.agentName}\n**重要：这个名字是系统设定的，不可更改。**\n\n`
+      : '';
+
     if (!existsSync(identityPath)) {
-      return '';
+      // Return just the name header if no identity.md exists
+      return identityHeader ? `## Core Identity & Soul\n${identityHeader}` : '';
     }
 
     try {
       const content = readFileSync(identityPath, 'utf-8');
       if (content.trim()) {
         this.logger?.info(`Loaded identity.md for agent ${this.agentId}`);
-        return `## Core Identity & Soul\n${content}`;
+        return `## Core Identity & Soul\n${identityHeader}${content}`;
       }
-      return '';
+      return identityHeader ? `## Core Identity & Soul\n${identityHeader}` : '';
     } catch (e) {
       this.logger?.warn(`Failed to read identity.md:`, e);
-      return '';
+      return identityHeader ? `## Core Identity & Soul\n${identityHeader}` : '';
     }
   }
 
