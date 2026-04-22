@@ -128,6 +128,19 @@ export class Agent implements RoomAgent {
       });
     }
 
+    // Initialize identity.md from initialIdentity (only if file doesn't exist)
+    if (config.initialIdentity) {
+      const identityPath = join(this.dataDir, 'identity.md');
+      if (!existsSync(identityPath)) {
+        try {
+          writeFileSync(identityPath, config.initialIdentity, 'utf-8');
+          this.logger.info(`Initialized identity.md for agent ${this.agentId}`);
+        } catch (e) {
+          this.logger.error('Failed to initialize identity.md:', e);
+        }
+      }
+    }
+
     // Initialize QueryEngine with memory and compact support
     this.queryEngine = new QueryEngine({
       apiKey: this.apiKey,

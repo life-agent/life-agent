@@ -213,6 +213,13 @@ export interface AgentConfig {
   maxTokens?: number;
   /** Server base path for API routes (default: '') */
   basePath?: string;
+  /**
+   * Initial identity for the agent - core identity, personality, and soul.
+   * Free-form Markdown text that defines who the agent is.
+   * Written to ~/.life/agents/{agentId}/identity.md at initialization (only if file doesn't exist).
+   * Agent can modify this file at runtime using file tools (should be infrequent).
+   */
+  initialIdentity?: string;
 }
 
 // ============================================================================

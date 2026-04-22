@@ -91,11 +91,17 @@ export class MemoryManager {
 
   /**
    * Load memory content for System Prompt injection
-   * Loads both shared and session-private memories
+   * Loads identity.md first (highest priority), then shared and session-private memories
    * @param sessionId Optional session ID to load private memories for (defaults to current session)
    */
   loadForPrompt(sessionId?: string): string {
     const parts: string[] = [];
+
+    // Load identity.md first (core identity - highest priority)
+    const identityContent = this.loadIdentity();
+    if (identityContent) {
+      parts.push(identityContent);
+    }
 
     // Load shared memories
     const sharedContent = this.loadMemoryFromDir(this.sharedMemoryDir, 'shared');
@@ -161,6 +167,29 @@ export class MemoryManager {
       return result.join('\n');
     } catch (e) {
       this.logger?.warn(`Failed to read ${memoryMd}:`, e);
+      return '';
+    }
+  }
+
+  /**
+   * Load identity.md - the agent's core identity/personality
+   * This is loaded with highest priority (first in prompt)
+   */
+  private loadIdentity(): string {
+    const identityPath = join(this.rootDir, 'agents', this.agentId, 'identity.md');
+    if (!existsSync(identityPath)) {
+      return '';
+    }
+
+    try {
+      const content = readFileSync(identityPath, 'utf-8');
+      if (content.trim()) {
+        this.logger?.info(`Loaded identity.md for agent ${this.agentId}`);
+        return `## Core Identity & Soul\n${content}`;
+      }
+      return '';
+    } catch (e) {
+      this.logger?.warn(`Failed to read identity.md:`, e);
       return '';
     }
   }
