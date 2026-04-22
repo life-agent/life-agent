@@ -13,7 +13,7 @@ import { createServer, registerAgentRoutes, type AgentServer } from './server.js
 import type { FastifyInstance } from 'fastify';
 import { MemoryManager } from './memory.js';
 import { SessionMemoryManager } from './session-memory.js';
-import type { RoomMessage, RoomAgent } from './room-types.js';
+import type { RoomMessage, RoomAgent, RoomParticipant } from './room-types.js';
 import type { SSEEvent } from './types.js';
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
@@ -349,8 +349,9 @@ export class Agent implements RoomAgent {
    * Listen - called by Room when new message arrives (Phase 2)
    * @param message Room message
    * @param sessionId Session ID (same as roomId)
+   * @param participants List of participants in the room (for group chat context)
    */
-  listen(message: RoomMessage, sessionId: string): void {
+  listen(message: RoomMessage, sessionId: string, participants?: RoomParticipant[]): void {
     // Only process user messages, not messages from other agents
     // This prevents chain reactions in multi-agent scenarios
     if (message.senderType === 'agent') {
@@ -362,6 +363,11 @@ export class Agent implements RoomAgent {
 
     // Get or create session
     const session = this.getSession(sessionId);
+
+    // Set group chat context if participants provided
+    if (participants && participants.length > 0) {
+      session.groupChatContext = { participants, myName: this.name };
+    }
 
     // Convert RoomMessage to internal Message format and append to session
     const internalMessage: UserMessage = {

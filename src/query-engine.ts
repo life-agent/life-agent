@@ -18,11 +18,17 @@ import { MemoryExtractor } from './memory-extractor.js';
 import { SessionMemoryManager } from './session-memory.js';
 import { CompactManager, estimateTotalTokens } from './compact.js';
 import type { SessionStorage } from './session-storage.js';
+import type { RoomParticipant } from './room-types.js';
 
 interface ToolUse {
   id: string;
   name: string;
   input: Record<string, unknown>;
+}
+
+interface GroupChatContext {
+  participants: RoomParticipant[];
+  myName: string;
 }
 
 export class QueryEngine {
@@ -43,6 +49,7 @@ export class QueryEngine {
   private baseUrl?: string;
   private maxTokens: number;
   private agentId: string;
+  private groupChatContext?: GroupChatContext;
 
   constructor(config: QueryEngineConfig) {
     this.client = new Anthropic({
@@ -115,10 +122,44 @@ export class QueryEngine {
   }
 
   /**
+   * Set group chat context for this session
+   * Called when agent is participating in a group chat
+   */
+  setGroupChatContext(participants: RoomParticipant[], myName: string): void {
+    this.groupChatContext = { participants, myName };
+    this.logger.info(`Group chat context set: ${participants.length} participants, my name is "${myName}"`);
+  }
+
+  /**
    * Build system prompt with memory injection
    */
   private buildSystemPrompt(): string {
     let prompt = this.systemPrompt;
+
+    // Inject group chat context if available
+    if (this.groupChatContext) {
+      const { participants, myName } = this.groupChatContext;
+      const otherAgents = participants
+        .filter(p => p.type === 'agent' && p.name !== myName)
+        .map(p => p.name);
+
+      if (otherAgents.length > 0) {
+        prompt += `\n\n<group_chat_context>\n**群聊环境**\n\n这是一个群聊，当前有以下参与者：\n`;
+
+        for (const p of participants) {
+          if (p.type === 'agent') {
+            const isMe = p.name === myName ? '（这是你）' : '';
+            prompt += `- ${p.name}${isMe}\n`;
+          }
+        }
+
+        prompt += `\n**回复规则**：\n`;
+        prompt += `- 当用户明确提到其他Agent的名字（如"${otherAgents.join('、')}"）时，**保持沉默，不要回复**\n`;
+        prompt += `- 只有当用户提到你的名字"${myName}"，或没有提到任何特定Agent时，你才需要回复\n`;
+        prompt += `- 不要抢话，让用户明确找你时再发言\n`;
+        prompt += `</group_chat_context>`;
+      }
+    }
 
     // Inject memory if available
     if (this.memoryManager) {
@@ -147,13 +188,19 @@ export class QueryEngine {
     sessionId: string,
     agentDataDir: string,
     streamEvent: (event: SSEEvent) => Promise<void>,
-    onCompact?: () => void
+    onCompact?: () => void,
+    groupChatContext?: GroupChatContext
   ): AsyncGenerator<SSEEvent, void, unknown> {
     this.logger.info(`Submitting user input: ${userInput.slice(0, 50)}...`);
 
     // Set current session for memory manager
     if (this.memoryManager) {
       this.memoryManager.setSessionId(sessionId);
+    }
+
+    // Set group chat context if provided
+    if (groupChatContext) {
+      this.groupChatContext = groupChatContext;
     }
 
     // Add user message to history

@@ -70,6 +70,8 @@ export interface RoomMetadata {
 export interface RoomParticipant {
   /** Participant ID */
   id: string;
+  /** Participant display name */
+  name: string;
   /** Participant type */
   type: 'user' | 'agent';
   /** Join time */
@@ -114,7 +116,7 @@ export interface RoomAgent {
   /** Agent display name/nickname */
   name: string;
   /** Called when new message arrives */
-  listen: (message: RoomMessage, sessionId: string) => void;
+  listen: (message: RoomMessage, sessionId: string, participants?: RoomParticipant[]) => void;
   /** Speak callback - will be set by Room. senderId is the agentId */
   speak?: (sessionId: string, events: SSEEvent[], senderId: string) => void;
 }

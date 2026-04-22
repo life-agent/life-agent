@@ -5,6 +5,7 @@
 import { QueryEngine } from './query-engine.js';
 import type { SessionStorage } from './session-storage.js';
 import type { Message, SSEEvent, SessionMetadata, Logger, CompactBoundaryMessage } from './types.js';
+import type { RoomParticipant } from './room-types.js';
 import { createLogger, serializeError } from './utils/logger.js';
 
 export interface SessionOptions {
@@ -27,6 +28,7 @@ export class Session {
   logger: Logger;
   fileRegistry: Map<string, string> = new Map();
   private lastSavedIndex: number = -1; // Track which messages have been saved
+  groupChatContext?: { participants: RoomParticipant[]; myName: string };
 
   constructor(options: SessionOptions) {
     this.id = options.id;
@@ -102,7 +104,8 @@ export class Session {
         this.id,
         agentDataDir,
         streamEvent,
-        () => this.resetSaveIndex() // Callback when compaction happens
+        () => this.resetSaveIndex(), // Callback when compaction happens
+        this.groupChatContext // Pass group chat context
       )) {
         yield event;
         eventCount++;

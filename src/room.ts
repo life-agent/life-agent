@@ -103,7 +103,7 @@ export class Room {
   /**
    * Add a participant (user or agent)
    */
-  addParticipant(id: string, type: 'user' | 'agent'): void {
+  addParticipant(id: string, type: 'user' | 'agent', name?: string): void {
     // Check if already exists
     const exists = this.metadata.participants.some((p) => p.id === id);
     if (exists) {
@@ -113,6 +113,7 @@ export class Room {
 
     const participant: RoomParticipant = {
       id,
+      name: name || id,
       type,
       joinedAt: Date.now(),
     };
@@ -159,7 +160,7 @@ export class Room {
     };
 
     // Add as participant if not already
-    this.addParticipant(agent.agentId, 'agent');
+    this.addParticipant(agent.agentId, 'agent', agent.name);
 
     this.logger.info(`Registered agent '${agent.agentId}' to room`);
   }
@@ -278,6 +279,17 @@ export class Room {
    * Notify all agents about new message
    */
   private notifyAgents(message: RoomMessage): void {
+    // Build participant list for context
+    const participants = this.metadata.participants.map(p => {
+      const agent = this.agents.get(p.id);
+      return {
+        id: p.id,
+        name: agent?.name || p.id,
+        type: p.type,
+        joinedAt: p.joinedAt,
+      };
+    });
+
     for (const [agentId, agent] of this.agents) {
       try {
         // Skip the sender if it's an agent (don't notify self)
@@ -285,9 +297,9 @@ export class Room {
           continue;
         }
 
-        // Call agent's listen method
+        // Call agent's listen method with participants context
         // sessionId = roomId
-        agent.listen(message, this.roomId);
+        agent.listen(message, this.roomId, participants);
       } catch (error) {
         this.logger.error(`Failed to notify agent ${agentId}:`, error);
       }
@@ -359,7 +371,7 @@ export class Room {
    * Generate a unique message ID
    */
   private generateMessageId(): string {
-    return `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    return `msg_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
   }
 
   /**
