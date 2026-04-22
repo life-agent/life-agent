@@ -25,12 +25,15 @@ await app.register(cors, {
   credentials: true,
 });
 
-// Create RoomManager for Phase 2
+// Create RoomManager for Phase 2 - Global shared room manager
 const roomManager = new RoomManager({
   rootDir: process.env.LIFE_AGENT_ROOT || `${process.env.HOME}/.life`,
 });
 
-// Register Room routes (Phase 2)
+// Store all agents for contact list
+const agents: Agent[] = [];
+
+// Register Room routes (Phase 2) - Global API at root level
 registerRoomRoutes(app, { roomManager });
 
 // Create three agents (no port = no built-in server)
@@ -75,30 +78,129 @@ const agent3 = new Agent({
   compactThresholdPct: parseInt(process.env.COMPACT_THRESHOLD_PCT || '70', 10),
 });
 
-// Mount all agents to Fastify app
+// Mount all agents to Fastify app (they provide tools only, no separate UI)
 agent1.mount(app);
 agent2.mount(app);
 agent3.mount(app);
 
-// Register agents to RoomManager for Phase 2
-// This allows agents to participate in rooms
-roomManager.registerAgent('default-room', agent1);
-roomManager.registerAgent('default-room', agent2);
-roomManager.registerAgent('default-room', agent3);
+// Store agents for contact list
+agents.push(agent1, agent2, agent3);
 
-// Add root route showing all agents
-app.get('/', async () => {
+// Register agents to RoomManager for Phase 2
+// Agents can be invited to any room (not pre-registered)
+// Rooms are created dynamically when needed
+
+// Add root route showing all agents (JSON only, UI is at /chat/)
+app.get('/api', async () => {
   return {
     message: 'Multi-Agent Server (Phase 2)',
+    ui: '/chat/',
     agents: [
-      { id: agent1.agentId, name: agent1.name, url: '/coder/' },
-      { id: agent2.agentId, name: agent2.name, url: '/writer/' },
-      { id: agent3.agentId, name: agent3.name, url: '/researcher/' },
+      { id: agent1.agentId, name: agent1.name, description: 'Code Assistant' },
+      { id: agent2.agentId, name: agent2.name, description: 'Writing Assistant' },
+      { id: agent3.agentId, name: agent3.name, description: 'Research Assistant' },
     ],
     rooms: roomManager.listRooms(),
   };
 });
 
+// Get all available agents (contacts)
+app.get('/api/agents', async () => {
+  return {
+    agents: agents.map(a => ({
+      id: a.agentId,
+      name: a.name,
+      description: a.name,
+    })),
+  };
+});
+
+// Create a new room (single chat or group chat)
+app.post('/api/rooms', async (request, reply) => {
+  const body = request.body as {
+    name?: string;
+    agent_ids?: string[];
+    user_id?: string;
+  };
+
+  const roomId = `room_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  const room = roomManager.getOrCreateRoom(roomId);
+
+  // Add user as participant
+  if (body.user_id) {
+    room.addParticipant(body.user_id, 'user');
+  }
+
+  // Add agents as participants
+  if (body.agent_ids && body.agent_ids.length > 0) {
+    for (const agentId of body.agent_ids) {
+      const agent = agents.find(a => a.agentId === agentId);
+      if (agent) {
+        room.registerAgent(agent);
+      }
+    }
+  }
+
+  // Set room name
+  if (body.name) {
+    room.metadata.title = body.name;
+  } else if (body.agent_ids?.length === 1) {
+    const agent = agents.find(a => a.agentId === body.agent_ids[0]);
+    room.metadata.title = agent?.name || 'Single Chat';
+  } else {
+    room.metadata.title = `Group Chat (${body.agent_ids?.length || 0} agents)`;
+  }
+
+  reply.code(201);
+  return {
+    room_id: roomId,
+    name: room.metadata.title,
+    participants: room.getParticipants(),
+  };
+});
+
+import { existsSync, readFileSync, statSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+// Serve new unified chat UI at /chat/
+app.get('/chat/*', async (request, reply) => {
+  const staticDir = join(__dirname, '..', 'src', 'static');
+  const params = request.params as { '*': string };
+  const filePath = params['*'] || 'index.html';
+  const fullPath = join(staticDir, filePath);
+
+  // Security check: ensure file is within static directory
+  if (!fullPath.startsWith(staticDir)) {
+    reply.code(403).send({ error: 'Forbidden' });
+    return;
+  }
+
+  if (existsSync(fullPath) && statSync(fullPath).isFile()) {
+    const fileContent = readFileSync(fullPath);
+    // Determine content type based on extension
+    const ext = fullPath.split('.').pop()?.toLowerCase();
+    let contentType = 'application/octet-stream';
+    if (ext === 'js') contentType = 'application/javascript';
+    else if (ext === 'css') contentType = 'text/css';
+    else if (ext === 'html') contentType = 'text/html';
+    else if (ext === 'json') contentType = 'application/json';
+    return reply.type(contentType).send(fileContent);
+  } else {
+    // For SPA routes, return index.html
+    const indexPath = join(staticDir, 'index.html');
+    if (existsSync(indexPath)) {
+      const content = readFileSync(indexPath, 'utf-8');
+      reply.type('text/html').send(content);
+    } else {
+      reply.code(404).send({ error: 'Not found' });
+    }
+  }
+});
+
+// Health check
 app.get('/health', async () => {
   return {
     status: 'ok',
@@ -118,10 +220,18 @@ app.listen({ port: PORT, host: HOST }, (err) => {
   console.log(`🚀 Server listening on http://${HOST}:${PORT}`);
   console.log(`Multi-Agent Server running on http://${HOST}:${PORT}`);
   console.log('');
+  console.log('🌐 WebUI (Feishu-style):');
+  console.log(`   http://${HOST}:${PORT}/chat/`);
+  console.log('');
   console.log('Available agents:');
-  console.log(`  📱 ${agent1.name}: http://${HOST}:${PORT}/coder/`);
-  console.log(`  📱 ${agent2.name}: http://${HOST}:${PORT}/writer/`);
-  console.log(`  📱 ${agent3.name}: http://${HOST}:${PORT}/researcher/`);
+  console.log(`  📱 ${agent1.name}: /api/agents`);
+  console.log(`  📱 ${agent2.name}: /api/agents`);
+  console.log(`  📱 ${agent3.name}: /api/agents`);
+  console.log('');
+  console.log('API Endpoints:');
+  console.log(`  📋 GET  /api/agents      - List all agents`);
+  console.log(`  📋 GET  /api/rooms       - List all rooms`);
+  console.log(`  📋 POST /api/rooms       - Create new room`);
   console.log('');
   console.log('Press Ctrl+C to stop');
 });

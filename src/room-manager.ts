@@ -152,6 +152,7 @@ export class RoomManager {
    */
   getRoomInfo(roomId: string): {
     id: string;
+    name: string;
     status: 'active' | 'paused';
     messageCount: number;
     participants: { id: string; type: 'user' | 'agent' }[];
@@ -163,6 +164,7 @@ export class RoomManager {
 
     return {
       id: room.roomId,
+      name: room.metadata.title || room.roomId,
       status: room.getStatus(),
       messageCount: room.metadata.messageCount,
       participants: room.getParticipants(),

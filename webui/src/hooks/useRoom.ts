@@ -28,11 +28,11 @@ export function useRoom(options: UseRoomOptions) {
   const roomIdRef = useRef(options.roomId)
   const userIdRef = useRef(options.userId)
 
-  // Update refs when options change
+  // Update refs when options change (except roomId which is handled separately)
   useEffect(() => {
     optionsRef.current = options
-    roomIdRef.current = options.roomId
     userIdRef.current = options.userId
+    // Note: roomIdRef is updated in the reconnection effect below
   })
 
   // Connect to SSE
@@ -195,8 +195,8 @@ export function useRoom(options: UseRoomOptions) {
       receivedMessageIds.current.clear()
       lastMessageIdRef.current = undefined
       disconnect()
-      connect()
       roomIdRef.current = currentRoomId
+      connect()
     }
   }, [options.roomId]) // eslint-disable-line react-hooks/exhaustive-deps
 

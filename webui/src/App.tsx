@@ -1,134 +1,190 @@
 import { useState, useCallback, useEffect } from 'react'
-import { ChatContainer } from './components/ChatContainer'
-import { SessionSidebar } from './components/SessionSidebar'
-import type { Session, Message } from './types'
+import { FeishuLayout } from './components/FeishuLayout'
+import { RoomContainer } from './components/RoomContainer'
+import type { Room, Agent, Message } from './types'
 import { generateId } from './lib/id'
-import { buildUrl } from './lib/path'
-import { Plus } from 'lucide-react'
+import { buildRootUrl } from './lib/path'
 
-interface ApiSession {
-  session_id: string
-  created_at: number
-  message_count?: number
-}
-
+/**
+ * Feishu-style App
+ * Unified interface for single chat and group chat with multiple agents
+ */
 function App() {
-  const [sessions, setSessions] = useState<Session[]>([])
-  const [activeSessionId, setActiveSessionId] = useState<string>('')
+  const [rooms, setRooms] = useState<Room[]>([])
+  const [activeRoomId, setActiveRoomId] = useState<string>('')
+  const [agents, setAgents] = useState<Agent[]>([])
   const [isLoading, setIsLoading] = useState(true)
-  const [sessionMessages, setSessionMessages] = useState<Record<string, Message[]>>({})
+  const [roomMessages, setRoomMessages] = useState<Record<string, Message[]>>({})
+  const [userId] = useState(() => `user_${generateId()}`)
 
-  // Load sessions from server on mount
+  // Load agents (contacts) and rooms on mount
   useEffect(() => {
-    const loadSessions = async () => {
+    const loadData = async () => {
       try {
-        const response = await fetch(buildUrl('/api/sessions'))
-        if (response.ok) {
-          const data = await response.json()
-          const apiSessions: ApiSession[] = data.sessions || []
+        // Load agents
+        const agentsResponse = await fetch(buildRootUrl('/api/agents'))
+        if (agentsResponse.ok) {
+          const agentsData = await agentsResponse.json()
+          setAgents(agentsData.agents || [])
+        }
 
-          if (apiSessions.length > 0) {
-            const loadedSessions: Session[] = apiSessions.map((s: ApiSession) => ({
-              id: s.session_id,
-              name: `Session ${s.session_id.slice(0, 8)}`,
-              createdAt: s.created_at,
-            }))
+        // Load rooms
+        const roomsResponse = await fetch(buildRootUrl('/api/rooms'))
+        if (roomsResponse.ok) {
+          const roomsData = await roomsResponse.json()
+          const loadedRooms: Room[] = (roomsData.rooms || []).map((r: any) => ({
+            id: r.id,
+            name: r.name || `Room ${r.id.slice(0, 8)}`,
+            type: r.participants?.length > 2 ? 'group' : 'single',
+            participants: r.participants || [],
+            unreadCount: 0,
+            updatedAt: Date.now(),
+          }))
+          setRooms(loadedRooms)
 
-            setSessions(loadedSessions)
-            setActiveSessionId(loadedSessions[0].id)
-
-            // Load messages for each session
-            const messagesMap: Record<string, Message[]> = {}
-            for (const s of apiSessions) {
-              try {
-                const msgResponse = await fetch(buildUrl(`/api/sessions/${s.session_id}/messages`))
-                if (msgResponse.ok) {
-                  const msgData = await msgResponse.json()
-                  // Convert complex messages to simple format
-                  const simpleMessages: Message[] = []
-                  for (const msg of msgData.messages || []) {
-                    if (typeof msg.content === 'string') {
-                      simpleMessages.push({
-                        id: generateId(),
-                        role: msg.role,
-                        content: msg.content,
-                        timestamp: msg.timestamp,
-                        startTime: msg.timestamp,
-                        endTime: msg.timestamp,
-                      })
-                    }
-                  }
-                  messagesMap[s.session_id] = simpleMessages
-                }
-              } catch (e) {
-                console.error(`Failed to load messages for session ${s.session_id}:`, e)
+          // Load messages for each room
+          for (const room of loadedRooms) {
+            try {
+              const msgResponse = await fetch(buildRootUrl(`/api/rooms/${room.id}/messages`))
+              if (msgResponse.ok) {
+                const msgData = await msgResponse.json()
+                const messages: Message[] = (msgData.messages || []).map((msg: any) => ({
+                  id: msg.id,
+                  role: msg.sender_type === 'user' ? 'user' : 'assistant',
+                  senderId: msg.sender_id,
+                  senderName: msg.sender_name,
+                  content: msg.content,
+                  timestamp: msg.createdAt,
+                }))
+                setRoomMessages((prev) => ({ ...prev, [room.id]: messages }))
               }
+            } catch (e) {
+              console.error(`Failed to load messages for room ${room.id}:`, e)
             }
-            setSessionMessages(messagesMap)
-          } else {
-            createNewSession()
           }
-        } else {
-          createNewSession()
+
+          // Set first room as active if exists
+          if (loadedRooms.length > 0 && !activeRoomId) {
+            setActiveRoomId(loadedRooms[0].id)
+          }
         }
       } catch (error) {
-        console.error('Failed to load sessions:', error)
-        createNewSession()
+        console.error('Failed to load data:', error)
       } finally {
         setIsLoading(false)
       }
     }
 
-    loadSessions()
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const createNewSession = useCallback(() => {
-    const newSession: Session = {
-      id: generateId(),
-      name: 'New Session',
-      createdAt: Date.now(),
-    }
-    setSessions(prev => [...prev, newSession])
-    setSessionMessages(prev => ({ ...prev, [newSession.id]: [] }))
-    setActiveSessionId(newSession.id)
+    loadData()
   }, [])
 
-  const switchSession = useCallback((sessionId: string) => {
-    setActiveSessionId(sessionId)
-  }, [])
+  // Create single chat with an agent
+  const createSingleChat = useCallback(
+    async (agentId: string) => {
+      const agent = agents.find((a) => a.id === agentId)
+      if (!agent) return
 
-  const deleteSession = useCallback(async (sessionId: string) => {
-    setSessions(prev => {
-      const newSessions = prev.filter(s => s.id !== sessionId)
-      if (sessionId === activeSessionId && newSessions.length > 0) {
-        setActiveSessionId(newSessions[0].id)
-      } else if (newSessions.length === 0) {
-        createNewSession()
+      try {
+        const response = await fetch(buildRootUrl('/api/rooms'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: agent.name,
+            agent_ids: [agentId],
+            user_id: userId,
+          }),
+        })
+
+        if (response.ok) {
+          const data = await response.json()
+          const newRoom: Room = {
+            id: data.room_id,
+            name: data.name,
+            type: 'single',
+            participants: data.participants,
+            unreadCount: 0,
+            updatedAt: Date.now(),
+          }
+          setRooms((prev) => [newRoom, ...prev])
+          setActiveRoomId(newRoom.id)
+          setRoomMessages((prev) => ({ ...prev, [newRoom.id]: [] }))
+        }
+      } catch (e) {
+        console.error('Failed to create single chat:', e)
       }
-      return newSessions
-    })
-    setSessionMessages(prev => {
-      const newMessages = { ...prev }
-      delete newMessages[sessionId]
-      return newMessages
-    })
-  }, [activeSessionId, createNewSession])
+    },
+    [agents, userId]
+  )
 
-  const renameSession = useCallback((sessionId: string, newName: string) => {
-    setSessions(prev =>
-      prev.map(s =>
-        s.id === sessionId ? { ...s, name: newName } : s
-      )
+  // Create group chat with multiple agents
+  const createGroupChat = useCallback(
+    async (agentIds: string[], name: string) => {
+      try {
+        const response = await fetch(buildRootUrl('/api/rooms'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name,
+            agent_ids: agentIds,
+            user_id: userId,
+          }),
+        })
+
+        if (response.ok) {
+          const data = await response.json()
+          const newRoom: Room = {
+            id: data.room_id,
+            name: data.name,
+            type: 'group',
+            participants: data.participants,
+            unreadCount: 0,
+            updatedAt: Date.now(),
+          }
+          setRooms((prev) => [newRoom, ...prev])
+          setActiveRoomId(newRoom.id)
+          setRoomMessages((prev) => ({ ...prev, [newRoom.id]: [] }))
+        }
+      } catch (e) {
+        console.error('Failed to create group chat:', e)
+      }
+    },
+    [userId]
+  )
+
+  const switchRoom = useCallback((roomId: string) => {
+    setActiveRoomId(roomId)
+    // Clear unread count when switching to room
+    setRooms((prev) =>
+      prev.map((r) => (r.id === roomId ? { ...r, unreadCount: 0 } : r))
     )
   }, [])
 
-  const updateSessionMessages = useCallback((sessionId: string, messages: Message[] | ((prev: Message[]) => Message[])) => {
-    setSessionMessages(prev => {
-      const currentMessages = prev[sessionId] || []
-      const newMessages = typeof messages === 'function' ? messages(currentMessages) : messages
-      return { ...prev, [sessionId]: newMessages }
-    })
-  }, [])
+  const updateRoomMessages = useCallback(
+    (roomId: string, messages: Message[] | ((prev: Message[]) => Message[])) => {
+      setRoomMessages((prev) => {
+        const currentMessages = prev[roomId] || []
+        const newMessages =
+          typeof messages === 'function' ? messages(currentMessages) : messages
+        return { ...prev, [roomId]: newMessages }
+      })
+
+      // Update last message in room list
+      const lastMsg =
+        typeof messages === 'function'
+          ? null
+          : (messages as Message[])[(messages as Message[]).length - 1]
+      if (lastMsg) {
+        setRooms((prev) =>
+          prev.map((r) =>
+            r.id === roomId
+              ? { ...r, lastMessage: lastMsg.content.slice(0, 50), updatedAt: Date.now() }
+              : r
+          )
+        )
+      }
+    },
+    []
+  )
 
   if (isLoading) {
     return (
@@ -138,47 +194,34 @@ function App() {
     )
   }
 
-  const activeSession = sessions.find(s => s.id === activeSessionId) || sessions[0]
-  const currentMessages = activeSession ? (sessionMessages[activeSession.id] || []) : []
+  const activeRoom = rooms.find((r) => r.id === activeRoomId)
+  const currentMessages = activeRoom ? roomMessages[activeRoom.id] || [] : []
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
-      {/* Sidebar */}
-      <SessionSidebar
-        sessions={sessions}
-        activeSessionId={activeSessionId}
-        onSwitchSession={switchSession}
-        onDeleteSession={deleteSession}
-        onRenameSession={renameSession}
-      />
-
-      {/* Main content */}
-      <div className="flex-1 flex flex-col">
-        <header className="border-b border-gray-200 bg-white">
-          <div className="max-w-3xl mx-auto px-4 py-4 flex items-center justify-between">
-            <h1 className="text-xl font-semibold text-gray-900">
-              Life Agent
-            </h1>
-            <button
-              onClick={createNewSession}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              New Session
-            </button>
+    <FeishuLayout
+      rooms={rooms}
+      activeRoomId={activeRoomId}
+      agents={agents}
+      onSelectRoom={switchRoom}
+      onCreateSingleChat={createSingleChat}
+      onCreateGroupChat={createGroupChat}
+    >
+      {activeRoom ? (
+        <RoomContainer
+          room={activeRoom}
+          messages={currentMessages}
+          onMessagesChange={(messages) => updateRoomMessages(activeRoomId, messages)}
+          userId={userId}
+        />
+      ) : (
+        <div className="flex-1 flex items-center justify-center text-gray-400">
+          <div className="text-center">
+            <div className="text-4xl mb-4">💬</div>
+            <div>Select a chat or start a new conversation</div>
           </div>
-        </header>
-        <main className="flex-1 max-w-3xl w-full mx-auto">
-          {activeSession && (
-            <ChatContainer
-              session={activeSession}
-              messages={currentMessages}
-              onMessagesChange={(messages) => updateSessionMessages(activeSessionId, messages)}
-            />
-          )}
-        </main>
-      </div>
-    </div>
+        </div>
+      )}
+    </FeishuLayout>
   )
 }
 

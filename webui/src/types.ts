@@ -12,6 +12,24 @@ export interface RoomMessage {
   parentId?: string
 }
 
+// Agent info
+export interface Agent {
+  id: string
+  name: string
+  description?: string
+}
+
+// Room info
+export interface Room {
+  id: string
+  name: string
+  type: 'single' | 'group'
+  participants: { id: string; type: 'user' | 'agent' }[]
+  lastMessage?: string
+  unreadCount: number
+  updatedAt: number
+}
+
 export interface Session {
   id: string
   name?: string

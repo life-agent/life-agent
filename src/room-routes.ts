@@ -44,6 +44,7 @@ export function registerRoomRoutes(
 
     return {
       room_id: roomId,
+      name: room.metadata.title || roomId,
       status: room.getStatus(),
       message_count: room.metadata.messageCount,
       participants: room.getParticipants(),

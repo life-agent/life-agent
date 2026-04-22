@@ -9,6 +9,6 @@ export function buildUrl(path: string): string {
 
 // Build root URL for global APIs (like Room API)
 export function buildRootUrl(path: string): string {
-  // Always use root path, ignore basePath
+  // Room API is now global at root level
   return path;
 }

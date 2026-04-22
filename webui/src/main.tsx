@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-// Phase 2: Use RoomApp for room-based multi-agent chat
-import App from './RoomApp'
+// Feishu-style unified interface for single and group chat
+import App from './App'
 import './index.css'
 
 createRoot(document.getElementById('root')!).render(

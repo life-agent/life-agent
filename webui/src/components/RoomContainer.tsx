@@ -2,19 +2,20 @@ import { useState, useCallback, useRef } from 'react'
 import { MessageList } from './MessageList'
 import { InputArea } from './InputArea'
 import { useRoom } from '../hooks/useRoom'
-import type { Session, Message, RoomMessage, ToolUse } from '../types'
+import type { Room, Message, RoomMessage, ToolUse } from '../types'
 
 interface RoomContainerProps {
-  room: Session
+  room: Room
   messages: Message[]
   onMessagesChange: (messages: Message[] | ((prev: Message[]) => Message[])) => void
+  userId?: string
 }
 
 /**
  * Phase 2: Room-based chat container
  * Uses useRoom hook for persistent SSE connection
  */
-export function RoomContainer({ room, messages, onMessagesChange }: RoomContainerProps) {
+export function RoomContainer({ room, messages, onMessagesChange, userId }: RoomContainerProps) {
   const [isSending, setIsSending] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
@@ -96,6 +97,7 @@ export function RoomContainer({ room, messages, onMessagesChange }: RoomContaine
 
   const { isConnected, sendMessage, disconnect } = useRoom({
     roomId: room.id,
+    userId,
     onMessage: handleMessage,
     onDelta: handleDelta,
     onToolStart: handleToolStart,
@@ -130,9 +132,9 @@ export function RoomContainer({ room, messages, onMessagesChange }: RoomContaine
   }, [disconnect])
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-h-0">
       {/* Connection status */}
-      <div className="px-4 py-2 border-b border-gray-200 bg-white flex items-center justify-between">
+      <div className="px-4 py-2 border-b border-gray-200 bg-white flex items-center justify-between flex-shrink-0">
         <div className="text-sm text-gray-600">
           Room: <span className="font-medium">{room.name}</span>
         </div>
@@ -148,8 +150,8 @@ export function RoomContainer({ room, messages, onMessagesChange }: RoomContaine
         </div>
       </div>
 
-      {/* Message list */}
-      <div className="flex-1 overflow-hidden">
+      {/* Message list - takes remaining space */}
+      <div className="flex-1 min-h-0">
         <MessageList
           messages={messages}
           streamingContent={streamingContent}
@@ -159,7 +161,7 @@ export function RoomContainer({ room, messages, onMessagesChange }: RoomContaine
       </div>
 
       {/* Input area */}
-      <div className="border-t border-gray-200 bg-white">
+      <div className="border-t border-gray-200 bg-white flex-shrink-0">
         <InputArea
           onSend={handleSend}
           onAbort={handleAbort}

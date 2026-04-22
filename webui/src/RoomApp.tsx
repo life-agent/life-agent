@@ -1,13 +1,14 @@
 import { useState, useCallback, useEffect } from 'react'
 import { RoomContainer } from './components/RoomContainer'
 import { SessionSidebar } from './components/SessionSidebar'
-import type { Session, Message } from './types'
+import type { Room, Message } from './types'
 import { generateId } from './lib/id'
 import { buildRootUrl } from './lib/path'
 import { Plus } from 'lucide-react'
 
 interface ApiRoom {
   id: string
+  name?: string
   status: 'active' | 'paused'
   message_count?: number
   participants?: { id: string; type: 'user' | 'agent' }[]
@@ -18,7 +19,7 @@ interface ApiRoom {
  * Uses Room API instead of Session API
  */
 function App() {
-  const [rooms, setRooms] = useState<Session[]>([])
+  const [rooms, setRooms] = useState<Room[]>([])
   const [activeRoomId, setActiveRoomId] = useState<string>('')
   const [isLoading, setIsLoading] = useState(true)
   const [roomMessages, setRoomMessages] = useState<Record<string, Message[]>>({})
@@ -34,10 +35,13 @@ function App() {
           const apiRooms: ApiRoom[] = data.rooms || []
 
           if (apiRooms.length > 0) {
-            const loadedRooms: Session[] = apiRooms.map((r: ApiRoom) => ({
+            const loadedRooms: Room[] = apiRooms.map((r: ApiRoom) => ({
               id: r.id,
-              name: `Room ${r.id.slice(0, 8)}`,
-              createdAt: Date.now(),
+              name: r.name || `Room ${r.id.slice(0, 8)}`,
+              type: (r.participants?.length || 0) > 2 ? 'group' : 'single',
+              participants: r.participants || [],
+              unreadCount: 0,
+              updatedAt: Date.now(),
             }))
 
             // Set rooms and active room immediately for faster SSE connection
@@ -101,10 +105,13 @@ function App() {
       console.error('Failed to create room:', e)
     }
 
-    const newRoom: Session = {
+    const newRoom: Room = {
       id: roomId,
       name: 'New Room',
-      createdAt: Date.now(),
+      type: 'single',
+      participants: [],
+      unreadCount: 0,
+      updatedAt: Date.now(),
     }
     setRooms((prev) => [...prev, newRoom])
     setRoomMessages((prev) => ({ ...prev, [newRoom.id]: [] }))
