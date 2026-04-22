@@ -80,8 +80,8 @@ Agent 的**出厂人格配置**，定义其身份、性格、价值观的基线�
 ```typescript
 new Agent({
   agentId: 'coder',
-  // 直接传入 Markdown 文本
-  initialMemory: `# Code Assistant
+  // 初始身份配置（仅当 identity.md 不存在时生效）
+  initialIdentity: `# Code Assistant
 
 你是一个专业的编程助手...`
 })
