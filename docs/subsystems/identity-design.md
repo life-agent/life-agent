@@ -118,18 +118,7 @@ Agent 像整理普通记忆一样，自主决定是否更新 identity 以及如�
 
 ---
 
-## 7. API 设计（管理员用）
-
-```
-# 获取当前身份（返回 Markdown 文本）
-GET /api/agents/{agentId}/identity
-```
-
-**注意**：Agent 直接通过文件工具读写 `identity.md`，无需专用 API。
-
----
-
-## 8. 使用场景示例
+## 7. 使用场景示例
 
 **场景 1：初始化配置**
 - 创建客服 Agent → 配置"友善、专业的客服代表"身份
@@ -138,10 +127,6 @@ GET /api/agents/{agentId}/identity
 **场景 2：运行时自我调整**
 - Agent 在长期交互中发现用户更喜欢幽默风格
 - Agent 通过 file-edit 工具慎重修改 identity.md 中的性格描述
-- 系统自动保留历史版本
-
-**场景 3：问题追溯**
-- Agent 行为异常 → 管理员查看 identity 修改历史 → 回滚到稳定版本
 
 ---
 
