@@ -89,19 +89,33 @@ new Agent({
 
 ### 5.3 运行时修改
 
-**原则**：Agent 自主决定，慎重、不经常
+**Agent 如何知道自己的身份**
 
-Agent 像整理普通记忆一样，自主决定是否更新 identity 以及如何更新。
+identity.md 的内容在每次对话时自动加载到 System Prompt 的最前面，Agent 始终知道自己的核心身份定义。
+
+**文件位置**
 
 ```
-~/.life/agents/{agentId}/
-├── identity.md          # Agent 可读写（核心身份）
-├── MEMORY.md            # 普通记忆索引
-└── memories/            # 普通记忆文件
+~/.life/agents/{agentId}/identity.md
 ```
 
-- Agent 通过文件工具（file-read/file-edit）读写 `identity.md`
-- 修改频率由 Agent 自己控制（建议慎重）
+Agent 可通过相对路径 `./identity.md` 或绝对路径访问。
+
+**什么时候修改**
+
+由 Agent 自主决定，通常发生在：
+- 长期交互中发现用户对其性格有明确偏好
+- 任务类型发生变化，需要调整角色定位
+- 自我反思后认为某些特质需要强化或弱化
+
+**如何修改**
+
+Agent 使用 file-edit 工具直接修改 identity.md：
+1. 先读取当前内容 `file-read ./identity.md`
+2. 编辑修改 `file-edit ./identity.md`
+3. 修改立即生效（下次对话时加载新内容）
+
+**原则**：慎重、不经常（像真人很少改变自己的核心身份）
 
 ---
 
