@@ -347,10 +347,9 @@ export class Agent implements RoomAgent {
    * @param participants List of participants in the room (for group chat context)
    */
   listen(message: RoomMessage, sessionId: string, participants?: RoomParticipant[]): void {
-    // Only process user messages, not messages from other agents
-    // This prevents chain reactions in multi-agent scenarios
-    if (message.senderType === 'agent') {
-      this.logger.debug(`Ignoring message from agent ${message.senderId} in session ${sessionId}`);
+    // Skip messages from self (avoid echo)
+    if (message.senderType === 'agent' && message.senderId === this.agentId) {
+      this.logger.debug(`Ignoring message from self ${message.senderId} in session ${sessionId}`);
       return;
     }
 
