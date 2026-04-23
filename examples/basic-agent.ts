@@ -11,6 +11,8 @@ import { Agent, getDefaultTools } from '../src/index.js';
 import { RoomManager } from '../src/room-manager.js';
 import { registerRoomRoutes } from '../src/room-routes.js';
 import dotenv from 'dotenv';
+import { readdirSync, readFileSync, existsSync } from 'fs';
+import { join } from 'path';
 
 dotenv.config();
 
@@ -206,6 +208,43 @@ agents.push(agent1, agent2, agent3);
 // Agents can be invited to any room (not pre-registered)
 // Rooms are created dynamically when needed
 
+/**
+ * Restore agent registrations for existing rooms after server restart
+ * Rooms persist on disk, but agent instances need to be re-registered in memory
+ */
+function restoreRoomAgents(): void {
+  const roomsDir = join(roomManager.rootDir, 'rooms');
+  if (!existsSync(roomsDir)) return;
+
+  for (const roomId of readdirSync(roomsDir)) {
+    const metaPath = join(roomsDir, roomId, 'meta.json');
+    if (!existsSync(metaPath)) continue;
+
+    try {
+      const meta = JSON.parse(readFileSync(metaPath, 'utf-8'));
+      const agentParticipants = (meta.participants || []).filter(
+        (p: { type: string }) => p.type === 'agent'
+      );
+
+      if (agentParticipants.length > 0) {
+        const room = roomManager.getOrCreateRoom(roomId);
+        for (const p of agentParticipants) {
+          const agent = agents.find((a) => a.agentId === p.id);
+          if (agent) {
+            room.registerAgent(agent);
+          }
+        }
+        console.log(`Restored ${agentParticipants.length} agents to room ${roomId}`);
+      }
+    } catch (error) {
+      console.error(`Failed to restore room ${roomId}:`, error);
+    }
+  }
+}
+
+// Restore agents for existing rooms
+restoreRoomAgents();
+
 // Add root route showing all agents (JSON only, UI is at /chat/)
 app.get('/api', async () => {
   return {
@@ -275,8 +314,8 @@ app.post('/api/rooms', async (request, reply) => {
   };
 });
 
-import { existsSync, readFileSync, statSync } from 'fs';
-import { dirname, join } from 'path';
+import { statSync } from 'fs';
+import { dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

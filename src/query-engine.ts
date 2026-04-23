@@ -54,6 +54,7 @@ export class QueryEngine {
   constructor(config: QueryEngineConfig) {
     this.client = new Anthropic({
       apiKey: config.apiKey,
+      authToken: config.apiKey,
       baseURL: config.baseUrl,
     });
     this.apiKey = config.apiKey;
@@ -449,6 +450,12 @@ export class QueryEngine {
 
     const systemPrompt = this.buildSystemPrompt();
 
+    // Strip internal fields (e.g., timestamp) before sending to API
+    const apiMessages = messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+    })) as Anthropic.Messages.MessageParam[];
+
     // Log LLM request
     if (this.sessionStorage) {
       this.sessionStorage.logLlmRequest(sessionId, {
@@ -462,7 +469,7 @@ export class QueryEngine {
 
     const response = await this.client.messages.create({
       model: this.model,
-      messages: messages as Anthropic.Messages.MessageParam[],
+      messages: apiMessages,
       tools: toolsForAPI,
       max_tokens: this.maxTokens,
       stream: true,

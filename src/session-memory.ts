@@ -105,6 +105,7 @@ export class SessionMemoryManager {
     this.agentId = options.agentId;
     this.client = new Anthropic({
       apiKey: options.apiKey,
+      authToken: options.apiKey,
       baseURL: options.baseUrl,
     });
     this.model = options.model || 'claude-sonnet-4-6';

@@ -229,6 +229,7 @@ export class CompactManager {
     if (this.apiKey) {
       this.client = new Anthropic({
         apiKey: this.apiKey,
+        authToken: this.apiKey,
         baseURL: this.baseUrl,
       });
     }

@@ -30,6 +30,12 @@ export class Session {
   private lastSavedIndex: number = -1; // Track which messages have been saved
   groupChatContext?: { participants: RoomParticipant[]; myName: string };
 
+  /**
+   * Pending inputs from room messages (external user input)
+   * Separate from messages array to avoid re-processing internal messages
+   */
+  pendingInputs: { content: string; timestamp: number }[] = [];
+
   constructor(options: SessionOptions) {
     this.id = options.id;
     this.agentId = options.agentId;

@@ -6,7 +6,7 @@ import { QueryEngine } from './query-engine.js';
 import { Session } from './session.js';
 import { createSessionStorage, type SessionStorage } from './session-storage.js';
 import { getDefaultTools, buildTool } from './tools/index.js';
-import type { Tool, AgentConfig, Logger, UserMessage } from './types.js';
+import type { Tool, AgentConfig, Logger } from './types.js';
 import { createFileLogger } from './utils/logger.js';
 import { getAgentDataDir, getLifeAgentRootDir } from './utils/paths.js';
 import { createServer, registerAgentRoutes, type AgentServer } from './server.js';
@@ -108,9 +108,11 @@ export class Agent implements RoomAgent {
       logFilePath,
     });
 
-    // Combine default and custom tools
+    // Combine default and custom tools, deduplicate by name
     const defaultTools = getDefaultTools();
-    this.tools = [...defaultTools, ...(config.tools || [])];
+    const defaultToolNames = new Set(defaultTools.map((t) => t.name));
+    const customTools = (config.tools || []).filter((t) => !defaultToolNames.has(t.name));
+    this.tools = [...defaultTools, ...customTools];
 
     // Initialize session storage
     this.sessionStorage = createSessionStorage({
@@ -369,18 +371,11 @@ export class Agent implements RoomAgent {
       session.groupChatContext = { participants, myName: this.name };
     }
 
-    // Convert RoomMessage to internal Message format and append to session
-    const internalMessage: UserMessage = {
-      role: 'user',
-      content: message.content,
-      timestamp: message.createdAt,
-    };
+    // Add message to pending inputs queue (not directly to session.messages)
+    // This separates external room messages from internal LLM conversation history
+    session.pendingInputs.push({ content: message.content, timestamp: message.createdAt });
 
-    // Add message to session
-    session.messages.push(internalMessage);
-
-    // Save session
-    session.save();
+    this.logger.info(`Added message to pendingInputs for session ${sessionId}, queue size: ${session.pendingInputs.length}`);
 
     // Initialize or update heartbeat for this session
     this.initializeSessionHeartbeat(sessionId);
@@ -486,15 +481,16 @@ export class Agent implements RoomAgent {
     }
 
     // Check trigger conditions:
-    // 1. Has new messages (lastMessageAt > lastProcessedAt) - always process
+    // 1. Has pending inputs in the queue - always process
     // 2. Idle time exceeded AND proactive speaking enabled
+    const session = this.getSession(sessionId);
+    const hasPendingInputs = session.pendingInputs.length > 0;
     const now = Date.now();
-    const hasNewMessages = state.lastMessageAt > state.lastProcessedAt;
     const idleTimeExceeded = now - state.lastProcessedAt > this.maxIdleTime;
 
-    if (!hasNewMessages) {
+    if (!hasPendingInputs) {
       if (!idleTimeExceeded) {
-        return; // No new messages and idle time not exceeded
+        return; // No pending inputs and idle time not exceeded
       }
       // Idle time exceeded - check if should proactively speak
       if (!this.shouldProactivelySpeak(sessionId)) {
@@ -505,14 +501,14 @@ export class Agent implements RoomAgent {
       }
     }
 
-    this.logger.info(`Processing session ${sessionId} (newMessages: ${hasNewMessages}, proactive: ${!hasNewMessages && idleTimeExceeded})`);
+    this.logger.info(`Processing session ${sessionId} (pendingInputs: ${hasPendingInputs}, proactive: ${!hasPendingInputs && idleTimeExceeded})`);
 
     // Process the session
     const processed = await this.processSession(sessionId);
 
-    // Update last processed time to the last message timestamp that was processed
+    // Update last processed time
     if (processed) {
-      this.updateSessionState(sessionId, { lastProcessedAt: state.lastMessageAt });
+      this.updateSessionState(sessionId, { lastProcessedAt: now });
     }
   }
 
@@ -523,20 +519,19 @@ export class Agent implements RoomAgent {
   private async processSession(sessionId: string): Promise<boolean> {
     const session = this.getSession(sessionId);
 
-    // Get unprocessed messages
-    const heartbeat = this.sessionHeartbeats.get(sessionId);
-    const lastProcessedAt = heartbeat?.state.lastProcessedAt || 0;
-    const unprocessedMessages = session.messages.filter(
-      (m) => (m.timestamp || 0) > lastProcessedAt
-    );
+    // Get pending inputs from the queue (external room messages only)
+    const pendingInputs = session.pendingInputs;
 
-    if (unprocessedMessages.length === 0) {
-      this.logger.info(`No unprocessed messages in session ${sessionId}, skipping`);
+    if (pendingInputs.length === 0) {
+      this.logger.info(`No pending inputs in session ${sessionId}, skipping`);
       return false;
     }
 
+    // Clear the pending inputs queue
+    session.pendingInputs = [];
+
     // Prepare input for QueryEngine
-    const userInput = unprocessedMessages.map((m) => m.content).join('\n');
+    const userInput = pendingInputs.map((p) => p.content).join('\n');
 
     this.logger.info(`Calling QueryEngine for session ${sessionId}...`);
 

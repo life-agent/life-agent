@@ -50,9 +50,9 @@ function App() {
                 const msgData = await msgResponse.json()
                 const messages: Message[] = (msgData.messages || []).map((msg: any) => ({
                   id: msg.id,
-                  role: msg.sender_type === 'user' ? 'user' : 'assistant',
-                  senderId: msg.sender_id,
-                  senderName: msg.sender_name,
+                  role: msg.senderType === 'user' ? 'user' : 'assistant',
+                  senderId: msg.senderId,
+                  senderName: msg.senderName,
                   content: msg.content,
                   timestamp: msg.createdAt,
                 }))
