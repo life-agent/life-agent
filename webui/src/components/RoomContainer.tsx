@@ -2,7 +2,7 @@ import { useState, useCallback, useRef } from 'react'
 import { MessageList } from './MessageList'
 import { InputArea } from './InputArea'
 import { useRoom } from '../hooks/useRoom'
-import type { Room, Message, RoomMessage, ToolUse } from '../types'
+import type { Room, Message, RoomMessage, ToolUse, ContentDeltaEvent } from '../types'
 
 interface RoomContainerProps {
   room: Room
@@ -16,7 +16,6 @@ interface RoomContainerProps {
  * Uses useRoom hook for persistent SSE connection
  */
 export function RoomContainer({ room, messages, onMessagesChange, userId }: RoomContainerProps) {
-  const [isSending, setIsSending] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
   const [currentTool, setCurrentTool] = useState<ToolUse | null>(null)
@@ -25,11 +24,10 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
   const handleMessage = useCallback((roomMessage: RoomMessage) => {
     console.log('[RoomContainer] Received message:', roomMessage)
 
-    // Reset streaming state when a complete message arrives
+    // Reset streaming state when a complete agent message arrives
     if (roomMessage.senderType === 'agent') {
       setStreamingContent('')
       setIsStreaming(false)
-      setIsSending(false)
       setCurrentTool(null)
       streamingMessageIdRef.current = null
     }
@@ -54,14 +52,15 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
     })
   }, [onMessagesChange])
 
-  const handleDelta = useCallback((messageId: string, delta: { delta: { type: string; text: string } }) => {
-    const text = delta.delta?.text
+  const handleDelta = useCallback((messageId: string, delta: ContentDeltaEvent) => {
+    const text = delta.delta
     if (!text) return
 
-    // Track streaming message ID
+    // First delta of a new message - start streaming
     if (streamingMessageIdRef.current !== messageId) {
       streamingMessageIdRef.current = messageId
       setStreamingContent(text)
+      setIsStreaming(true)
     } else {
       setStreamingContent((prev) => prev + text)
     }
@@ -89,14 +88,13 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
 
   const handleError = useCallback((error: Error) => {
     console.error('[RoomContainer] Error:', error)
-    setIsSending(false)
     setIsStreaming(false)
     setStreamingContent('')
     setCurrentTool(null)
     streamingMessageIdRef.current = null
   }, [])
 
-  const { isConnected, sendMessage, disconnect } = useRoom({
+  const { isConnected, sendMessage } = useRoom({
     roomId: room.id,
     userId,
     onMessage: handleMessage,
@@ -107,32 +105,15 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
   })
 
   const handleSend = useCallback(async (content: string) => {
-    if (!content.trim() || isSending) return
+    if (!content.trim()) return
 
-    setIsSending(true)
-    setIsStreaming(true)
-    setStreamingContent('')
-    setCurrentTool(null)
-
-    // Don't add user message here - it will come via SSE with server-assigned ID
+    // Just send - no UI state changes
     try {
       await sendMessage(content)
-      // Reset isSending after message is successfully sent
-      setIsSending(false)
     } catch (error) {
       console.error('[RoomContainer] Send failed:', error)
-      setIsSending(false)
-      setIsStreaming(false)
     }
-  }, [isSending, sendMessage])
-
-  const handleAbort = useCallback(() => {
-    disconnect()
-    setIsSending(false)
-    setIsStreaming(false)
-    setStreamingContent('')
-    setCurrentTool(null)
-  }, [disconnect])
+  }, [sendMessage])
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -167,8 +148,6 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
       <div className="border-t border-gray-200 bg-white flex-shrink-0">
         <InputArea
           onSend={handleSend}
-          onAbort={handleAbort}
-          isStreaming={isStreaming}
         />
       </div>
     </div>

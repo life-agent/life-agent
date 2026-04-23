@@ -66,7 +66,8 @@ export type SSEEventType =
   | 'tool_result'
   | 'compact_complete'
   | 'error'
-  | 'message' // Phase 2: room message event
+  | 'message'
+  | 'content_delta' // Phase 2: room message event
 
 export interface SSEEvent {
   type: SSEEventType
@@ -78,6 +79,14 @@ export interface ContentBlockDeltaEvent extends SSEEvent {
     type: 'text'
     text: string
   }
+}
+
+export interface ContentDeltaEvent extends SSEEvent {
+  type: 'content_delta'
+  messageId: string
+  senderId: string
+  senderName: string
+  delta: string
 }
 
 export interface ContentBlockStartEvent extends SSEEvent {

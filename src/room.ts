@@ -175,33 +175,50 @@ export class Room {
       return;
     }
 
-    // Extract content from events
+    // Pre-generate messageId for the entire streaming process
+    const messageId = this.generateMessageId();
+    const agent = this.agents.get(senderId);
+    const senderName = agent?.name || senderId;
+
+    // Collect full content
     let content = '';
+
     for (const event of events) {
-      if (event.type === 'content_block_delta') {
-        content += event.delta.text || '';
+      if (event.type === 'content_block_delta' && event.delta?.text) {
+        // Broadcast each delta in real-time
+        this.broadcastEvent({
+          type: 'content_delta',
+          messageId,
+          senderId,
+          senderName,
+          delta: event.delta.text,
+        });
+        content += event.delta.text;
       }
     }
 
     if (!content) {
-      this.logger.debug('Agent speak with no content');
+      this.logger.debug('Agent speak with no text content');
       return;
     }
 
-    // Create message with correct senderId and senderName
-    const agent = this.agents.get(senderId);
+    // Save and broadcast the complete message
     const message: RoomMessage = {
-      id: this.generateMessageId(),
+      id: messageId,
       roomId: this.roomId,
-      senderId, // Use the actual agentId
-      senderName: agent?.name || senderId, // Use agent name or fallback to ID
+      senderId,
+      senderName,
       senderType: 'agent',
       content,
       createdAt: Date.now(),
     };
-
-    // Post to room
     this.postMessage(message);
+
+    // Broadcast stream completion
+    this.broadcastEvent({
+      type: 'message_stop',
+      messageId,
+    });
   }
 
   /**
@@ -365,6 +382,26 @@ export class Room {
     this.saveMetadata();
 
     this.logger.info(`Room '${this.roomId}' resumed`);
+  }
+
+  /**
+   * Broadcast a raw event to all online user connections
+   */
+  private broadcastEvent(event: { type: string; [key: string]: unknown }): void {
+    const data = `data: ${JSON.stringify(event)}\n\n`;
+
+    for (const [id, conn] of this.connections) {
+      if (conn.isAlive()) {
+        try {
+          conn.write(data);
+        } catch (error) {
+          this.logger.warn(`Failed to write to connection ${id}:`, error);
+          this.connections.delete(id);
+        }
+      } else {
+        this.connections.delete(id);
+      }
+    }
   }
 
   /**

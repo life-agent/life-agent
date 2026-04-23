@@ -103,7 +103,7 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
     }, 5000)
   }, [])
 
-  const { sendMessage, disconnect } = useSSE({
+  const { sendMessage } = useSSE({
     sessionId: session.id,
     onDelta: handleDelta,
     onToolStart: handleToolStart,
@@ -137,29 +137,6 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
     await sendMessage(content)
   }, [sendMessage, onMessagesChange])
 
-  const handleAbort = useCallback(() => {
-    disconnect()
-    setIsStreaming(false)
-    setCurrentTool(null)
-    // Save partial message
-    const content = streamingContentRef.current
-    const messageId = streamingMessageIdRef.current
-    const startTime = streamingStartTimeRef.current
-    if (messageId && content && startTime) {
-      onMessagesChange(prevMessages => [...prevMessages, {
-        id: messageId,
-        role: 'assistant',
-        content: content + '\n\n_(stopped)_',
-        startTime: startTime,
-        endTime: Date.now()
-      }])
-      setStreamingContent('')
-      streamingContentRef.current = ''
-      streamingMessageIdRef.current = null
-      streamingStartTimeRef.current = null
-    }
-  }, [disconnect, onMessagesChange])
-
   return (
     <div className="flex flex-col h-[calc(100vh-65px)]">
       <MessageList
@@ -179,8 +156,6 @@ export function ChatContainer({ session, messages, onMessagesChange }: ChatConta
 
       <InputArea
         onSend={handleSendMessage}
-        onAbort={handleAbort}
-        isStreaming={isStreaming}
       />
     </div>
   )

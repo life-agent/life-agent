@@ -1,12 +1,12 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
-import type { SSEEvent, ContentBlockDeltaEvent, ContentBlockStartEvent, ToolResultEvent, RoomMessage } from '../types'
+import type { SSEEvent, ContentBlockStartEvent, ToolResultEvent, RoomMessage, ContentDeltaEvent } from '../types'
 import { buildRootUrl } from '../lib/path'
 
 interface UseRoomOptions {
   roomId: string
   userId?: string
   onMessage: (message: RoomMessage) => void
-  onDelta?: (messageId: string, delta: ContentBlockDeltaEvent) => void
+  onDelta?: (messageId: string, delta: ContentDeltaEvent) => void
   onToolStart?: (event: ContentBlockStartEvent) => void
   onToolResult?: (event: ToolResultEvent) => void
   onError: (error: Error) => void
@@ -89,10 +89,11 @@ export function useRoom(options: UseRoomOptions) {
             optionsRef.current.onMessage(message)
             break
           }
-          case 'content_block_delta': {
-            const deltaEvent = event as ContentBlockDeltaEvent
-            if (optionsRef.current.onDelta && lastMessageIdRef.current) {
-              optionsRef.current.onDelta(lastMessageIdRef.current, deltaEvent)
+          case 'content_delta': {
+            const deltaEvent = event as unknown as ContentDeltaEvent
+            if (optionsRef.current.onDelta) {
+              // Use messageId directly from the event
+              optionsRef.current.onDelta(deltaEvent.messageId, deltaEvent)
             }
             break
           }
