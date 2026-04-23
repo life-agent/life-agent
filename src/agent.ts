@@ -16,6 +16,7 @@ import { SessionMemoryManager } from './session-memory.js';
 import type { RoomMessage, RoomAgent, RoomParticipant } from './room-types.js';
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { MCPClientManager } from './mcp/manager.js';
 
 export { buildTool };
 export { getDefaultTools };
@@ -65,6 +66,7 @@ export class Agent implements RoomAgent {
   server?: AgentServer;
   private enableWebUI: boolean;
   memoryManager?: MemoryManager;
+  private mcpManager?: MCPClientManager;
 
   /**
    * Session heartbeats - each session has its own loop
@@ -106,6 +108,24 @@ export class Agent implements RoomAgent {
     const defaultToolNames = new Set(defaultTools.map((t) => t.name));
     const customTools = (config.tools || []).filter((t) => !defaultToolNames.has(t.name));
     this.tools = [...defaultTools, ...customTools];
+
+    // Initialize MCP support (async, fire-and-forget)
+    this.mcpManager = new MCPClientManager({ rootDir: this.rootDir });
+    this.mcpManager.initialize().then(() => {
+      const mcpTools = this.mcpManager!.getTools();
+      if (mcpTools.length > 0) {
+        this.tools.push(...mcpTools);
+        this.logger.info(`MCP loaded ${mcpTools.length} tool(s): ${mcpTools.map((t) => t.name).join(', ')}`);
+      }
+
+      // Wire MCP instructions into QueryEngine so LLM knows how to use MCP tools
+      const mcpInstructions = this.mcpManager!.getInstructions();
+      if (mcpInstructions.size > 0) {
+        this.queryEngine.setMcpInstructions(mcpInstructions);
+      }
+    }).catch((error) => {
+      this.logger.error('MCP initialization failed:', error);
+    });
 
     // Initialize session storage
     this.sessionStorage = createSessionStorage({
@@ -222,13 +242,20 @@ export class Agent implements RoomAgent {
   }
 
   /**
-   * Stop HTTP server
+   * Stop HTTP server and disconnect MCP
    */
   stop(): void {
     if (this.server) {
       this.server.stop();
       this.server = undefined;
       this.logger.info('Server stopped');
+    }
+
+    // Disconnect MCP servers
+    if (this.mcpManager) {
+      this.mcpManager.disconnectAll().catch((error) => {
+        this.logger.error('MCP disconnect failed:', error);
+      });
     }
   }
 

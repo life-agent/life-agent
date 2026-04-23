@@ -50,6 +50,7 @@ export class QueryEngine {
   private maxTokens: number;
   private agentId: string;
   private groupChatContext?: GroupChatContext;
+  private mcpInstructions?: Map<string, string>;
 
   constructor(config: QueryEngineConfig) {
     this.client = new Anthropic({
@@ -132,6 +133,15 @@ export class QueryEngine {
   }
 
   /**
+   * Set MCP instructions from connected MCP servers.
+   * These will be injected into the system prompt so LLM knows how to use MCP tools.
+   */
+  setMcpInstructions(instructions: Map<string, string>): void {
+    this.mcpInstructions = instructions;
+    this.logger.info(`MCP instructions set: ${instructions.size} server(s)`);
+  }
+
+  /**
    * Build system prompt with memory injection
    */
   private buildSystemPrompt(): string {
@@ -162,6 +172,16 @@ export class QueryEngine {
         prompt += `- 理解对话中的角色：如果被提到"指导"你，你是学习者；如果让你"指导"别人，你是指导者\n`;
         prompt += `</group_chat_context>`;
       }
+    }
+
+    // Inject MCP instructions if available
+    if (this.mcpInstructions && this.mcpInstructions.size > 0) {
+      const instructionBlocks: string[] = [];
+      for (const [serverName, instructions] of this.mcpInstructions) {
+        instructionBlocks.push(`## ${serverName}\n${instructions}`);
+      }
+
+      prompt += `\n\n<mcp_instructions>\n**MCP Server Instructions**\n\nThe following MCP servers have provided instructions for how to use their tools:\n\n${instructionBlocks.join('\n\n')}\n</mcp_instructions>`;
     }
 
     // Inject memory if available

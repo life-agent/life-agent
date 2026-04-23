@@ -9,6 +9,28 @@ cd "$SCRIPT_DIR"
 
 echo "🔄 Restarting Life Agent server..."
 
+# Ensure MCP config exists with chrome-devtools-mcp
+LIFE_DIR="${LIFE_AGENT_ROOT:-$HOME/.life}"
+mkdir -p "$LIFE_DIR"
+
+# Create/update mcp.json with chrome-devtools-mcp if package is installed
+if [ -f "./node_modules/.bin/chrome-devtools-mcp" ]; then
+    MCP_CONFIG="$LIFE_DIR/mcp.json"
+    cat > "$MCP_CONFIG" << 'EOF'
+{
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp", "--no-usage-statistics", "--no-performance-crux"]
+    }
+  }
+}
+EOF
+    echo "🛠️  MCP config updated: chrome-devtools-mcp enabled (29 tools)"
+else
+    echo "⚠️  chrome-devtools-mcp not found, MCP tools unavailable"
+fi
+
 # Kill existing server processes
 echo "📍 Stopping existing server..."
 pkill -f "tsx.*examples/basic-agent.ts" 2>/dev/null

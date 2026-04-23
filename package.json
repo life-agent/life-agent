@@ -27,6 +27,8 @@
     "@anthropic-ai/sdk": "^0.40.0",
     "@fastify/cors": "^10.0.0",
     "@fastify/static": "^8.0.0",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "chrome-devtools-mcp": "^0.23.0",
     "dotenv": "^16.4.0",
     "fastify": "^5.0.0",
     "glob": "^11.0.0",
