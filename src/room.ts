@@ -13,7 +13,7 @@ import type {
   RoomConfig,
   RoomAgent,
 } from './room-types.js';
-import type { SSEEvent, Logger } from './types.js';
+import type { Logger } from './types.js';
 import { createLogger } from './utils/logger.js';
 
 /**
@@ -214,6 +214,7 @@ export class Room {
 
   /**
    * Complete a message stream and save the full message
+   * Notifies other agents so they can see the message and decide whether to reply
    */
   completeMessageStream(messageId: string, fullContent: string, senderId: string): void {
     // Remove from active streams
@@ -233,6 +234,8 @@ export class Room {
       createdAt: Date.now(),
     };
 
+    // Use postMessage to save and notify other agents
+    // Other agents will receive this message and decide whether to reply
     this.postMessage(message);
 
     // Broadcast stream completion
@@ -241,7 +244,7 @@ export class Room {
       messageId,
     });
 
-    this.logger.info(`Completed message stream ${messageId}`);
+    this.logger.info(`Completed message stream ${messageId} from agent '${senderId}'`);
   }
 
   /**

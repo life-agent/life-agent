@@ -353,7 +353,7 @@ export class Agent implements RoomAgent {
       return;
     }
 
-    this.logger.info(`Received message in session ${sessionId}: ${message.content.slice(0, 50)}...`);
+    this.logger.info(`Received message in session ${sessionId} from ${message.senderType} '${message.senderId}': ${message.content.slice(0, 50)}...`);
 
     // Get or create session
     const session = this.getSession(sessionId);
@@ -363,17 +363,49 @@ export class Agent implements RoomAgent {
       session.groupChatContext = { participants, myName: this.name };
     }
 
-    // Add message to pending inputs queue (not directly to session.messages)
-    // This separates external room messages from internal LLM conversation history
-    session.pendingInputs.push({ content: message.content, timestamp: message.createdAt });
+    // Decide whether to add to pending inputs based on message type:
+    // 1. User messages: always process (they are direct instructions)
+    // 2. Agent messages: only process if I'm mentioned or if it's a direct response to me
+    const shouldProcess = this.shouldProcessMessage(message);
 
-    this.logger.info(`Added message to pendingInputs for session ${sessionId}, queue size: ${session.pendingInputs.length}`);
+    if (shouldProcess) {
+      // Add message to pending inputs queue (not directly to session.messages)
+      // This separates external room messages from internal LLM conversation history
+      session.pendingInputs.push({ content: message.content, timestamp: message.createdAt });
+      this.logger.info(`Added message to pendingInputs for session ${sessionId}, queue size: ${session.pendingInputs.length}`);
+    } else {
+      this.logger.info(`Skipping message - not relevant to me (sender: ${message.senderType})`);
+    }
 
     // Initialize or update heartbeat for this session
     this.initializeSessionHeartbeat(sessionId);
     this.updateSessionState(sessionId, { lastMessageAt: message.createdAt });
+  }
 
-    this.logger.info(`Message stored in session ${sessionId}, heartbeat will process`);
+  /**
+   * Decide whether this agent should process a message
+   * - User messages: always process (they are commands/instructions)
+   * - Agent messages: process only if mentioned by name
+   */
+  private shouldProcessMessage(message: RoomMessage): boolean {
+    // Always process user messages - they are direct instructions
+    if (message.senderType === 'user') {
+      return true;
+    }
+
+    // For agent messages, only process if I'm mentioned by name
+    // This prevents agents from responding to every message from other agents
+    if (message.senderType === 'agent') {
+      // Check if my name is mentioned in the message
+      const nameMentioned = message.content.includes(this.name);
+      if (nameMentioned) {
+        this.logger.info(`My name '${this.name}' mentioned in message from ${message.senderId}`);
+        return true;
+      }
+      return false;
+    }
+
+    return false;
   }
 
   /**
