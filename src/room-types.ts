@@ -109,6 +109,8 @@ import type { Logger } from './types.js';
 /**
  * Agent interface for Room interaction
  * Agent only needs to implement these methods
+ * Note: Agent now directly calls Room methods (startMessageStream, broadcastDelta, completeMessageStream)
+ * instead of using a speak callback
  */
 export interface RoomAgent {
   /** Agent ID */
@@ -117,6 +119,4 @@ export interface RoomAgent {
   name: string;
   /** Called when new message arrives */
   listen: (message: RoomMessage, sessionId: string, participants?: RoomParticipant[]) => void;
-  /** Speak callback - will be set by Room. senderId is the agentId */
-  speak?: (sessionId: string, events: SSEEvent[], senderId: string) => void;
 }

@@ -28,6 +28,8 @@ export class Room {
   metadata!: RoomMetadata;
   agents: Map<string, RoomAgent> = new Map();
   connections: Map<string, SSEConnection> = new Map();
+  // Track active message streams: messageId -> senderId
+  private activeStreams: Map<string, string> = new Map();
   logger: Logger;
 
   constructor(config: RoomConfig) {
@@ -154,10 +156,8 @@ export class Room {
   registerAgent(agent: RoomAgent): void {
     this.agents.set(agent.agentId, agent);
 
-    // Set up speak callback for the agent
-    agent.speak = (sessionId: string, events: SSEEvent[], senderId: string) => {
-      this.handleAgentSpeak(sessionId, events, senderId);
-    };
+    // Store room reference in agent for streaming access
+    (agent as any).room = this;
 
     // Add as participant if not already
     this.addParticipant(agent.agentId, 'agent', agent.name);
@@ -166,52 +166,73 @@ export class Room {
   }
 
   /**
-   * Handle agent speak callback
+   * Start a new message stream from an agent
+   * Returns the messageId for this stream
    */
-  private handleAgentSpeak(sessionId: string, events: SSEEvent[], senderId: string): void {
-    // sessionId is the roomId
-    if (sessionId !== this.roomId) {
-      this.logger.warn(`Agent speak to wrong room: ${sessionId}`);
-      return;
-    }
-
-    // Pre-generate messageId for the entire streaming process
+  startMessageStream(senderId: string): string {
     const messageId = this.generateMessageId();
     const agent = this.agents.get(senderId);
     const senderName = agent?.name || senderId;
 
-    // Collect full content
-    let content = '';
+    // Track this active stream
+    this.activeStreams.set(messageId, senderId);
 
-    for (const event of events) {
-      if (event.type === 'content_block_delta' && event.delta?.text) {
-        // Broadcast each delta in real-time
-        this.broadcastEvent({
-          type: 'content_delta',
-          messageId,
-          senderId,
-          senderName,
-          delta: event.delta.text,
-        });
-        content += event.delta.text;
-      }
-    }
+    // Broadcast stream start event (optional, for UI to prepare)
+    this.broadcastEvent({
+      type: 'stream_start',
+      messageId,
+      senderId,
+      senderName,
+    });
 
-    if (!content) {
-      this.logger.debug('Agent speak with no text content');
+    this.logger.debug(`Started message stream ${messageId} from ${senderId}`);
+
+    return messageId;
+  }
+
+  /**
+   * Broadcast a delta in real-time
+   */
+  broadcastDelta(messageId: string, text: string): void {
+    const senderId = this.activeStreams.get(messageId);
+    if (!senderId) {
+      this.logger.warn(`broadcastDelta called for unknown messageId: ${messageId}`);
       return;
     }
 
-    // Save and broadcast the complete message
+    const agent = this.agents.get(senderId);
+    const senderName = agent?.name || senderId;
+
+    this.broadcastEvent({
+      type: 'content_delta',
+      messageId,
+      senderId,
+      senderName,
+      delta: text,
+    });
+  }
+
+  /**
+   * Complete a message stream and save the full message
+   */
+  completeMessageStream(messageId: string, fullContent: string, senderId: string): void {
+    // Remove from active streams
+    this.activeStreams.delete(messageId);
+
+    const agent = this.agents.get(senderId);
+    const senderName = agent?.name || senderId;
+
+    // Create and save the complete message
     const message: RoomMessage = {
       id: messageId,
       roomId: this.roomId,
       senderId,
       senderName,
       senderType: 'agent',
-      content,
+      content: fullContent,
       createdAt: Date.now(),
     };
+
     this.postMessage(message);
 
     // Broadcast stream completion
@@ -219,6 +240,8 @@ export class Room {
       type: 'message_stop',
       messageId,
     });
+
+    this.logger.info(`Completed message stream ${messageId}`);
   }
 
   /**

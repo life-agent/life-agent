@@ -14,7 +14,6 @@ import type { FastifyInstance } from 'fastify';
 import { MemoryManager } from './memory.js';
 import { SessionMemoryManager } from './session-memory.js';
 import type { RoomMessage, RoomAgent, RoomParticipant } from './room-types.js';
-import type { SSEEvent } from './types.js';
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -66,12 +65,6 @@ export class Agent implements RoomAgent {
   server?: AgentServer;
   private enableWebUI: boolean;
   memoryManager?: MemoryManager;
-
-  /**
-   * Speak callback - set by Room to receive Agent output
-   * Agent calls this when it wants to send a message
-   */
-  speak?: (sessionId: string, events: SSEEvent[], senderId: string) => void;
 
   /**
    * Session heartbeats - each session has its own loop
@@ -536,24 +529,42 @@ export class Agent implements RoomAgent {
     this.logger.info(`Calling QueryEngine for session ${sessionId}...`);
 
     try {
-      // Stream events from QueryEngine
-      const events: SSEEvent[] = [];
+      // Get room reference for streaming (set by Room.registerAgent)
+      const room = (this as any).room as {
+        startMessageStream: (senderId: string) => string;
+        broadcastDelta: (messageId: string, text: string) => void;
+        completeMessageStream: (messageId: string, fullContent: string, senderId: string) => void;
+      } | undefined;
 
-      for await (const event of session.stream(userInput, this.dataDir)) {
-        events.push(event);
+      if (!room) {
+        this.logger.warn(`No room reference for agent ${this.agentId}, falling back to silent mode`);
+        // Still consume the stream but don't broadcast
+        for await (const _event of session.stream(userInput, this.dataDir)) {
+          // consume but don't store
+        }
+        return true;
       }
 
-      // Check if there's any content in the response
-      const hasContent = events.some(
-        (e) => e.type === 'content_block_delta' && e.delta?.text
-      );
+      // Start a new message stream
+      const messageId = room.startMessageStream(this.agentId);
+      const contentParts: string[] = [];
 
-      if (hasContent && this.speak) {
-        // Agent wants to speak - pass our agentId as sender
-        this.speak(sessionId, events, this.agentId);
-        this.logger.info(`Agent spoke in session ${sessionId}`);
+      // Stream events from QueryEngine - broadcast in real-time
+      for await (const event of session.stream(userInput, this.dataDir)) {
+        if (event.type === 'content_block_delta' && event.delta?.text) {
+          const text = event.delta.text;
+          // Broadcast immediately for true streaming effect
+          room.broadcastDelta(messageId, text);
+          contentParts.push(text);
+        }
+      }
+
+      // Complete the stream with full content
+      const fullContent = contentParts.join('');
+      if (fullContent) {
+        room.completeMessageStream(messageId, fullContent, this.agentId);
+        this.logger.info(`Agent spoke in session ${sessionId} with ${contentParts.length} deltas`);
       } else {
-        // Agent chose silence
         this.logger.info(`Agent remained silent in session ${sessionId}`);
       }
     } catch (error) {
