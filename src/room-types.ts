@@ -119,4 +119,8 @@ export interface RoomAgent {
   name: string;
   /** Called when new message arrives */
   listen: (message: RoomMessage, sessionId: string, participants?: RoomParticipant[]) => void;
+  /** Pause a session in this room */
+  pauseSession: (sessionId: string) => void;
+  /** Resume a session in this room */
+  resumeSession: (sessionId: string) => void;
 }

@@ -72,9 +72,9 @@ export class Agent implements RoomAgent {
   private sessionHeartbeats: Map<string, SessionHeartbeat> = new Map();
 
   /**
-   * Heartbeat interval in milliseconds (default: 10 seconds)
+   * Heartbeat interval in milliseconds (default: 30 seconds)
    */
-  private heartbeatInterval: number = 10000;
+  private heartbeatInterval: number = 30000;
 
   /**
    * Max idle time before proactive check (default: 5 minutes)

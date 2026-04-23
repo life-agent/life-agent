@@ -388,9 +388,13 @@ export class Room {
     this.saveMetadata();
 
     // Pause all agents' sessions in this room
-    for (const [agentId] of this.agents) {
-      // Agent will handle paused state in its session meta.json
-      this.logger.info(`Room paused, agent '${agentId}' should pause session`);
+    for (const [agentId, agent] of this.agents) {
+      try {
+        agent.pauseSession(this.roomId);
+        this.logger.info(`Room paused, agent '${agentId}' session paused`);
+      } catch (error) {
+        this.logger.error(`Failed to pause session for agent '${agentId}':`, error);
+      }
     }
 
     this.logger.info(`Room '${this.roomId}' paused`);
@@ -403,6 +407,16 @@ export class Room {
     this.metadata.status = 'active';
     this.metadata.updatedAt = Date.now();
     this.saveMetadata();
+
+    // Resume all agents' sessions in this room
+    for (const [agentId, agent] of this.agents) {
+      try {
+        agent.resumeSession(this.roomId);
+        this.logger.info(`Room resumed, agent '${agentId}' session resumed`);
+      } catch (error) {
+        this.logger.error(`Failed to resume session for agent '${agentId}':`, error);
+      }
+    }
 
     this.logger.info(`Room '${this.roomId}' resumed`);
   }
