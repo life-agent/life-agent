@@ -149,15 +149,17 @@ export class QueryEngine {
 
         for (const p of participants) {
           if (p.type === 'agent') {
-            const isMe = p.name === myName ? '（这是你）' : '';
+            const isMe = p.name === myName ? '（你）' : '';
             prompt += `- ${p.name}${isMe}\n`;
           }
         }
 
         prompt += `\n**回复规则**：\n`;
-        prompt += `- 当用户明确提到其他Agent的名字（如"${otherAgents.join('、')}"）时，**保持沉默，不要回复**\n`;
-        prompt += `- 只有当用户提到你的名字"${myName}"，或没有提到任何特定Agent时，你才需要回复\n`;
-        prompt += `- 不要抢话，让用户明确找你时再发言\n`;
+        prompt += `- 当用户明确提到其他Agent（如"${otherAgents.join('、')}"）时，保持沉默，不要回复\n`;
+        prompt += `- 只有提到你"${myName}"，或没有提到任何特定Agent时，你才需要回复\n`;
+        prompt += `- 像真人一样自然交流，不要解释规则或自己的思考过程\n`;
+        prompt += `- 在群聊中只使用语言交流，不要使用文件工具（读/写/执行命令），除非明确被要求\n`;
+        prompt += `- 理解对话中的角色：如果被提到"指导"你，你是学习者；如果让你"指导"别人，你是指导者\n`;
         prompt += `</group_chat_context>`;
       }
     }
