@@ -35,9 +35,6 @@ const roomManager = new RoomManager({
 // Store all agents for contact list
 const agents: Agent[] = [];
 
-// Register Room routes (Phase 2) - Global API at root level
-registerRoomRoutes(app, { roomManager, agents: agentMap, logger: undefined });
-
 // Create three agents (no port = no built-in server)
 // They will be mounted to the external Fastify server
 
@@ -474,6 +471,10 @@ const agentMap = new Map<string, Agent>();
 for (const agent of agents) {
   agentMap.set(agent.agentId, agent);
 }
+
+// Register Room routes (Phase 2) - Global API at root level
+// Now agentMap is available
+registerRoomRoutes(app, { roomManager, agents: agentMap, logger: undefined });
 
 // Register agents to RoomManager for Phase 2
 // Agents can be invited to any room (not pre-registered)
