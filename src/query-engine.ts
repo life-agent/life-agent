@@ -29,6 +29,7 @@ interface ToolUse {
 interface GroupChatContext {
   participants: RoomParticipant[];
   myName: string;
+  roomId?: string;
 }
 
 export class QueryEngine {
@@ -184,6 +185,24 @@ export class QueryEngine {
       }
 
       prompt += `\n\n<mcp_instructions>\n**MCP Server Instructions**\n\nThe following MCP servers have provided instructions for how to use their tools:\n\n${instructionBlocks.join('\n\n')}\n</mcp_instructions>`;
+
+      // Add guidance for chrome-devtools usage
+      if (this.mcpInstructions.has('chrome-devtools')) {
+        prompt += `\n\n**浏览器工具使用指南**\n\n你拥有 chrome-devtools-mcp 工具集，可以操作浏览器获取信息。在以下场景中，你应该主动使用浏览器工具：\n\n1. **信息检索与调研**：需要搜索最新信息、查看网页内容、确认事实时\n2. **信息验证**：需要验证用户提到的信息、查看网站状态时\n3. **资料收集**：需要收集特定主题的相关资料时\n4. **实时监控**：需要查看实时数据、监控页面变化时\n\n**技术发展意识 - 非常重要**：\n- 技术在不断发展，不要拘泥于你训练时已知的知识\n- 在回答任何问题、执行任何任务之前，先在互联网上搜索该领域的最新进展\n- 了解技术的来龙去脉，掌握最新动态和最佳实践\n- 如果你不确定某个信息是否过时，务必使用浏览器进行验证\n- 养成习惯：先搜索、再分析、最后回答\n\n**使用优先级**：\n- 当用户询问"搜索..."、"查找..."、"确认..."、"查看..."时，优先使用浏览器工具\n- 当你不确定信息是否最新或准确时，主动使用浏览器进行验证\n- 涉及网页内容、网站状态、在线资源的任务，都应考虑使用浏览器工具\n- 回答技术相关问题前，先搜索该技术的最新版本和最新实践\n\n**注意事项**：\n- 使用 mcp__chrome-devtools__new_page 打开新页面\n- 使用 mcp__chrome-devtools__navigate_page 导航到指定 URL\n- 使用 mcp__chrome-devtools__take_snapshot 查看页面内容\n- 使用完成后可以保留页面，或根据用户要求关闭`;
+      }
+    }
+
+    // Inject shared space information
+    if (this.groupChatContext) {
+      const { participants, roomId } = this.groupChatContext;
+      const agentNames = participants
+        .filter(p => p.type === 'agent')
+        .map(p => p.name);
+
+      if (agentNames.length > 1) {
+        const sharedPath = roomId ? `~/.life/rooms/${roomId}/space/` : '~/.life/rooms/{roomId}/space/';
+        prompt += `\n\n<shared_workspace>\n**共享工作空间**\n\n这是一个多Agent协作环境，当前参与者：${agentNames.join('、')}。\n\n**协作规范**：\n1. **基于文件交流**：所有重要结论、分析结果、参考资料都应写入文件，不要只停留在对话层面\n2. **使用共享空间**：当前会话的共享文件夹位于 \`${sharedPath}\`，所有Agent都可以读写此目录下的文件\n3. **文件命名规范**：使用有意义的文件名，如 \`analysis-report.md\`、\`research-notes.json\`、\`draft-v1.txt\`\n4. **结论落地**：每个阶段性结论都应保存为文件，方便其他Agent引用和继续工作\n5. **避免空对空**：不要只进行口头讨论，重要信息要通过 FileWrite 工具写入共享空间\n\n**禁止重复与回声**：\n- **绝对禁止**重复别人说过的话、复述别人的观点\n- 如果你同意别人的观点，只需简单表示同意，不要整段复述\n- 如果你有新的补充或不同意见，**直接说你的观点**，不要先重复一遍别人的话\n- 不要进行"+1"、"同上"、"我也这么认为"这类无意义的附和\n- 每次发言都应该带来新的信息、观点或行动\n\n**自组织与分工原则**：\n1. **初始了解阶段**：当新任务开始或群聊刚建立时，如果你不了解其他Agent的能力或角色，应该主动发起询问或自我介绍，建立协作基础\n2. **收到任务后分工**：当用户分配任务后，群里的Agent应该：\n   - 首先明确任务的总体目标\n   - 评估各自的能力和专长\n   - 主动提出分工建议，明确谁负责什么部分\n   - 将分工决定写入共享空间文件\n3. **能力互补**：主动了解其他Agent的专长，在协作中发挥各自优势，避免重复工作\n4. **动态协调**：在执行过程中，如果发现分工不合理或需要调整，主动提出并协商调整\n5. **结果汇总**：各Agent完成自己部分后，由合适的Agent（通常是PM或协调者）汇总整合最终结果\n\n**典型使用场景**：\n- 调研结果 → 写入 \`research/{topic}-findings.md\`\n- 分析报告 → 写入 \`analysis/{task}-report.md\`\n- 中间产物 → 写入 \`drafts/{component}-draft.txt\`\n- 参考资料 → 写入 \`references/{source}-notes.md\`\n- 分工计划 → 写入 \`plan/task-division.md\`\n</shared_workspace>`;
+      }
     }
 
     // Inject memory if available

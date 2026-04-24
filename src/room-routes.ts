@@ -51,6 +51,18 @@ export function registerRoomRoutes(
     };
   });
 
+  // Delete room
+  app.delete(`${apiPrefix}/:roomId`, async (request) => {
+    const { roomId } = request.params as { roomId: string };
+    const deleted = roomManager.deleteRoom(roomId);
+
+    if (!deleted) {
+      return { room_id: roomId, deleted: false, error: 'Room not found' };
+    }
+
+    return { room_id: roomId, deleted: true };
+  });
+
   // Post message to room
   app.post(`${apiPrefix}/:roomId/messages`, async (request, reply) => {
     const { roomId } = request.params as { roomId: string };

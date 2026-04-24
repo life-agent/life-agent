@@ -28,7 +28,7 @@ export class Session {
   logger: Logger;
   fileRegistry: Map<string, string> = new Map();
   private lastSavedIndex: number = -1; // Track which messages have been saved
-  groupChatContext?: { participants: RoomParticipant[]; myName: string };
+  groupChatContext?: { participants: RoomParticipant[]; myName: string; roomId?: string };
 
   constructor(options: SessionOptions) {
     this.id = options.id;

@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react'
 import { RoomContainer } from './components/RoomContainer'
-import { SessionSidebar } from './components/SessionSidebar'
+import { RoomSidebar } from './components/RoomSidebar'
 import type { Room, Message } from './types'
 import { generateId } from './lib/id'
 import { buildRootUrl } from './lib/path'
@@ -39,6 +39,7 @@ function App() {
               id: r.id,
               name: r.name || `Room ${r.id.slice(0, 8)}`,
               type: (r.participants?.length || 0) > 2 ? 'group' : 'single',
+              status: r.status || 'paused',
               participants: r.participants || [],
               unreadCount: 0,
               updatedAt: Date.now(),
@@ -46,7 +47,9 @@ function App() {
 
             // Set rooms and active room immediately for faster SSE connection
             setRooms(loadedRooms)
-            setActiveRoomId(loadedRooms[0].id)
+            // Prefer active room, fallback to first room
+            const activeRooms = loadedRooms.filter(r => r.status === 'active')
+            setActiveRoomId(activeRooms[0]?.id || loadedRooms[0]?.id)
 
             // Load messages in background (don't block UI)
             const messagesMap: Record<string, Message[]> = {}
@@ -109,6 +112,7 @@ function App() {
       id: roomId,
       name: 'New Room',
       type: 'single',
+      status: 'paused',
       participants: [],
       unreadCount: 0,
       updatedAt: Date.now(),
@@ -135,7 +139,8 @@ function App() {
     setRooms((prev) => {
       const newRooms = prev.filter((r) => r.id !== roomId)
       if (roomId === activeRoomId && newRooms.length > 0) {
-        setActiveRoomId(newRooms[0].id)
+        const activeRooms = newRooms.filter(r => r.status === 'active')
+        setActiveRoomId(activeRooms[0]?.id || newRooms[0]?.id)
       } else if (newRooms.length === 0) {
         createNewRoom()
       }
@@ -153,6 +158,27 @@ function App() {
       prev.map((r) => (r.id === roomId ? { ...r, name: newName } : r))
     )
   }, [])
+
+  const toggleRoomStatus = useCallback(async (roomId: string) => {
+    const room = rooms.find(r => r.id === roomId)
+    if (!room) return
+
+    const newStatus = room.status === 'active' ? 'paused' : 'active'
+    const endpoint = newStatus === 'active' ? 'resume' : 'pause'
+
+    try {
+      const response = await fetch(buildRootUrl(`/api/rooms/${roomId}/${endpoint}`), {
+        method: 'POST',
+      })
+      if (response.ok) {
+        setRooms((prev) =>
+          prev.map((r) => (r.id === roomId ? { ...r, status: newStatus } : r))
+        )
+      }
+    } catch (e) {
+      console.error(`Failed to ${endpoint} room:`, e)
+    }
+  }, [rooms])
 
   const updateRoomMessages = useCallback(
     (roomId: string, messages: Message[] | ((prev: Message[]) => Message[])) => {
@@ -180,12 +206,13 @@ function App() {
   return (
     <div className="min-h-screen bg-gray-50 flex">
       {/* Sidebar */}
-      <SessionSidebar
-        sessions={rooms}
-        activeSessionId={activeRoomId}
-        onSwitchSession={switchRoom}
-        onDeleteSession={deleteRoom}
-        onRenameSession={renameRoom}
+      <RoomSidebar
+        rooms={rooms}
+        activeRoomId={activeRoomId}
+        onSwitchRoom={switchRoom}
+        onDeleteRoom={deleteRoom}
+        onRenameRoom={renameRoom}
+        onToggleStatus={toggleRoomStatus}
       />
 
       {/* Main content */}

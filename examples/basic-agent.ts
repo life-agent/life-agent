@@ -42,7 +42,7 @@ registerRoomRoutes(app, { roomManager });
 // They will be mounted to the external Fastify server
 
 const agent1 = new Agent({
-  agentId: 'coder',
+  agentId: 'chenyan',
   name: '陈岩',
   apiKey: process.env.API_KEY || '',
   baseUrl: process.env.BASE_URL,
@@ -101,7 +101,7 @@ const agent1 = new Agent({
 });
 
 const agent2 = new Agent({
-  agentId: 'writer',
+  agentId: 'wensi',
   name: '文思',
   apiKey: process.env.API_KEY || '',
   baseUrl: process.env.BASE_URL,
@@ -159,7 +159,7 @@ const agent2 = new Agent({
 });
 
 const agent3 = new Agent({
-  agentId: 'researcher',
+  agentId: 'liming',
   name: '李明',
   apiKey: process.env.API_KEY || '',
   baseUrl: process.env.BASE_URL,
@@ -218,13 +218,13 @@ const agent3 = new Agent({
 });
 
 const agent4 = new Agent({
-  agentId: 'pm',
-  name: '李博涵',
+  agentId: '伯牙',
+  name: '伯牙',
   apiKey: process.env.API_KEY || '',
   baseUrl: process.env.BASE_URL,
   model: process.env.MODEL || 'claude-sonnet-4-6',
   maxTokens: parseInt(process.env.MAX_TOKENS || '8192', 10),
-  basePath: 'pm',
+  basePath: '伯牙',
   tools: [...getDefaultTools()],
   contextWindow: parseInt(process.env.CONTEXT_WINDOW || '128000', 10),
   compactThresholdPct: parseInt(process.env.COMPACT_THRESHOLD_PCT || '70', 10),
@@ -278,13 +278,13 @@ const agent4 = new Agent({
 });
 
 const agent5 = new Agent({
-  agentId: 'cto',
+  agentId: '张杰',
   name: '张杰',
   apiKey: process.env.API_KEY || '',
   baseUrl: process.env.BASE_URL,
   model: process.env.MODEL || 'claude-sonnet-4-6',
   maxTokens: parseInt(process.env.MAX_TOKENS || '8192', 10),
-  basePath: 'cto',
+  basePath: '张杰',
   tools: [...getDefaultTools()],
   contextWindow: parseInt(process.env.CONTEXT_WINDOW || '128000', 10),
   compactThresholdPct: parseInt(process.env.COMPACT_THRESHOLD_PCT || '70', 10),
@@ -338,13 +338,13 @@ const agent5 = new Agent({
 });
 
 const agent6 = new Agent({
-  agentId: 'architect',
-  name: '邵安清',
+  agentId: '鲁班',
+  name: '鲁班',
   apiKey: process.env.API_KEY || '',
   baseUrl: process.env.BASE_URL,
   model: process.env.MODEL || 'claude-sonnet-4-6',
   maxTokens: parseInt(process.env.MAX_TOKENS || '8192', 10),
-  basePath: 'architect',
+  basePath: '鲁班',
   tools: [...getDefaultTools()],
   contextWindow: parseInt(process.env.CONTEXT_WINDOW || '128000', 10),
   compactThresholdPct: parseInt(process.env.COMPACT_THRESHOLD_PCT || '70', 10),
@@ -398,13 +398,13 @@ const agent6 = new Agent({
 });
 
 const agent7 = new Agent({
-  agentId: 'ceo',
-  name: '周芳雷',
+  agentId: '马良',
+  name: '马良',
   apiKey: process.env.API_KEY || '',
   baseUrl: process.env.BASE_URL,
   model: process.env.MODEL || 'claude-sonnet-4-6',
   maxTokens: parseInt(process.env.MAX_TOKENS || '8192', 10),
-  basePath: 'ceo',
+  basePath: '马良',
   tools: [...getDefaultTools()],
   contextWindow: parseInt(process.env.CONTEXT_WINDOW || '128000', 10),
   compactThresholdPct: parseInt(process.env.COMPACT_THRESHOLD_PCT || '70', 10),

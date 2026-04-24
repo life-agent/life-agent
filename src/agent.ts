@@ -402,7 +402,7 @@ export class Agent implements RoomAgent {
 
     // Set group chat context if participants provided
     if (participants && participants.length > 0) {
-      session.groupChatContext = { participants, myName: this.name };
+      session.groupChatContext = { participants, myName: this.name, roomId: sessionId };
     }
 
     // Persist ALL room messages to disk (append-only, never deleted)

@@ -67,7 +67,7 @@ export class Room {
         updatedAt: Date.now(),
         participants: [],
         messageCount: 0,
-        status: 'active',
+        status: 'paused',
       };
       this.saveMetadata();
     } else {

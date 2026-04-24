@@ -24,6 +24,7 @@ export interface Room {
   id: string
   name: string
   type: 'single' | 'group'
+  status: 'active' | 'paused'
   participants: { id: string; type: 'user' | 'agent' }[]
   lastMessage?: string
   unreadCount: number
