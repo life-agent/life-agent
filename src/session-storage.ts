@@ -24,6 +24,15 @@ export interface Session {
   metadata: SessionMetadata;
 }
 
+export interface RoomMessageRecord {
+  id: string;
+  senderType: string;
+  senderId: string;
+  senderName: string;
+  content: string;
+  createdAt: number;
+}
+
 export interface SessionStorage {
   loadSession(sessionId: string): Session | null;
   saveSession(session: Session): void;
@@ -33,6 +42,10 @@ export interface SessionStorage {
   deleteSession(sessionId: string): void;
   logLlmRequest(sessionId: string, request: Record<string, unknown>): void;
   logLlmResponse(sessionId: string, response: Record<string, unknown>): void;
+  /** Append a raw room message to messages.jsonl (append-only, never deleted) */
+  appendRoomMessage(sessionId: string, message: RoomMessageRecord): void;
+  /** Get room messages after the given message ID (undefined = all). Safe fallback returns all if ID not found. */
+  getPendingRoomMessages(sessionId: string, afterMessageId?: string): RoomMessageRecord[];
 }
 
 export interface SessionStorageOptions {
@@ -60,6 +73,10 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
 
   function getLlmLogPath(sessionId: string): string {
     return `${getSessionDir(sessionId)}/history_llm.jsonl`;
+  }
+
+  function getRoomMessagesPath(sessionId: string): string {
+    return `${getSessionDir(sessionId)}/messages.jsonl`;
   }
 
   return {
@@ -260,6 +277,12 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
             unlinkSync(llmPath);
           }
 
+          // Delete messages.jsonl (raw room messages)
+          const roomMessagesPath = getRoomMessagesPath(sessionId);
+          if (existsSync(roomMessagesPath)) {
+            unlinkSync(roomMessagesPath);
+          }
+
           // Delete session directory
           rmdirSync(sessionDir);
 
@@ -267,6 +290,57 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
         } catch (error) {
           logger?.error(`Failed to delete session ${sessionId}:`, error);
         }
+      }
+    },
+
+    appendRoomMessage(sessionId: string, message: RoomMessageRecord): void {
+      const sessionDir = getSessionDir(sessionId);
+      if (!existsSync(sessionDir)) {
+        mkdirSync(sessionDir, { recursive: true });
+      }
+      const path = getRoomMessagesPath(sessionId);
+      try {
+        appendFileSync(path, JSON.stringify(message) + '\n', 'utf-8');
+        logger?.debug(`Appended room message ${message.id} to session ${sessionId}`);
+      } catch (error) {
+        logger?.error(`Failed to append room message to session ${sessionId}:`, error);
+        throw error;
+      }
+    },
+
+    getPendingRoomMessages(sessionId: string, afterMessageId?: string): RoomMessageRecord[] {
+      const path = getRoomMessagesPath(sessionId);
+      if (!existsSync(path)) {
+        return [];
+      }
+
+      try {
+        const content = readFileSync(path, 'utf-8');
+        const lines = content.split('\n').filter(line => line.trim());
+        const allMessages: RoomMessageRecord[] = [];
+
+        for (const line of lines) {
+          try {
+            allMessages.push(JSON.parse(line));
+          } catch (e) {
+            logger?.warn(`Failed to parse room message line in session ${sessionId}`);
+          }
+        }
+
+        if (!afterMessageId) {
+          return allMessages;
+        }
+
+        const idx = allMessages.findIndex(m => m.id === afterMessageId);
+        if (idx === -1) {
+          // afterMessageId not found, return all (safe fallback for recovery)
+          return allMessages;
+        }
+
+        return allMessages.slice(idx + 1);
+      } catch (error) {
+        logger?.error(`Failed to load room messages for session ${sessionId}:`, error);
+        return [];
       }
     },
 

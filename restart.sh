@@ -1,7 +1,6 @@
 #!/bin/bash
 
 # Life Agent Server Restart Script
-trash .life/agents
 
 # Get the directory where this script is located
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,22 +30,9 @@ else
     echo "⚠️  chrome-devtools-mcp not found, MCP tools unavailable"
 fi
 
-# Kill existing server processes
+# Stop existing server using stop.sh
 echo "📍 Stopping existing server..."
-pkill -f "tsx.*examples/basic-agent.ts" 2>/dev/null
-pkill -f "node.*tsx.*examples" 2>/dev/null
-
-# Wait for processes to stop
-sleep 2
-
-# Check if port 8765 is still in use
-if lsof -i :8765 >/dev/null 2>&1; then
-    echo "⚠️  Port 8765 is still in use, forcing kill..."
-    kill -9 $(lsof -t -i :8765) 2>/dev/null
-    sleep 1
-fi
-
-echo "✅ Server stopped"
+./stop.sh
 
 # Rebuild WebUI
 echo "🔨 Rebuilding WebUI..."

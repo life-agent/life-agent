@@ -165,8 +165,10 @@ export class QueryEngine {
         }
 
         prompt += `\n**回复规则**：\n`;
-        prompt += `- 当用户明确提到其他Agent（如"${otherAgents.join('、')}"）时，保持沉默，不要回复\n`;
-        prompt += `- 只有提到你"${myName}"，或没有提到任何特定Agent时，你才需要回复\n`;
+        prompt += `- **严格沉默规则**：如果用户消息中提到了其他Agent的名字（${otherAgents.join('、')}），无论以任何形式、任何角色（指导者、被指导者、旁观者），你都必须保持绝对沉默，不要回复\n`;
+        prompt += `- 只有当用户明确@你或称呼你"${myName}"，且没有提及其他Agent时，你才需要回复\n`;
+        prompt += `- **事不关己高高挂起**：除非消息里明确提及你，或你根据当前任务判断必须主动说话/回复，否则保持绝对沉默\n`;
+        prompt += `- **雪崩静默**：如果你发现最近收到了大量消息（群聊非常活跃），请主动保持沉默，不要急于插话。等对话节奏平静下来、消息变少时，再根据需要回复\n`;
         prompt += `- 像真人一样自然交流，不要解释规则或自己的思考过程\n`;
         prompt += `- 在群聊中只使用语言交流，不要使用文件工具（读/写/执行命令），除非明确被要求\n`;
         prompt += `- 理解对话中的角色：如果被提到"指导"你，你是学习者；如果让你"指导"别人，你是指导者\n`;
@@ -294,27 +296,46 @@ export class QueryEngine {
         currentText = '';
         currentToolUse = null;
 
-        for await (const event of stream) {
-          // Handle different event types
-          if (event.type === 'content_block_delta') {
-            if (event.delta.type === 'text_delta') {
-              const text = event.delta.text;
-              currentText += text;
+        // Track complete response information
+        let responseMessageId: string | undefined;
+        let responseModel: string = this.model;
+        let responseUsage: { output_tokens?: number } | undefined;
+        let responseStopReason: string | undefined;
+        let responseStopSequence: string | undefined;
+        let responseRole: string = 'assistant';
+        const contentBlocks: Array<{ type: string; text?: string; id?: string; name?: string; input?: unknown }> = [];
+        let currentBlockIndex = 0;
 
-              const deltaEvent: SSEEvent = {
-                type: 'content_block_delta',
-                delta: { type: 'text', text },
-              };
-              yield deltaEvent;
-              await streamEvent(deltaEvent);
-            } else if (event.delta.type === 'input_json_delta') {
-              // Accumulate partial JSON
-              if (currentToolUse) {
-                currentToolInputJson += event.delta.partial_json;
-              }
+        for await (const event of stream) {
+          // Handle message start to capture message ID
+          if (event.type === 'message_start') {
+            responseMessageId = event.message.id;
+            if (event.message.model) {
+              responseModel = event.message.model;
             }
-          } else if (event.type === 'content_block_start') {
-            if (event.content_block.type === 'tool_use') {
+          }
+          // Handle message delta to capture usage stats
+          else if (event.type === 'message_delta') {
+            if (event.usage) {
+              responseUsage = {
+                output_tokens: event.usage.output_tokens,
+              };
+            }
+            if (event.delta?.stop_reason) {
+              responseStopReason = event.delta.stop_reason;
+            }
+            if (event.delta?.stop_sequence) {
+              responseStopSequence = event.delta.stop_sequence;
+            }
+          }
+          // Handle content block start
+          else if (event.type === 'content_block_start') {
+            if (event.content_block.type === 'text') {
+              contentBlocks[currentBlockIndex] = {
+                type: 'text',
+                text: '',
+              };
+            } else if (event.content_block.type === 'tool_use') {
               currentToolInputJson = ''; // Reset accumulated JSON
               currentToolUse = {
                 id: event.content_block.id,
@@ -322,6 +343,12 @@ export class QueryEngine {
                 input: {}, // Will be filled when content_block_stop arrives
               };
               toolUses.push(currentToolUse);
+              contentBlocks[currentBlockIndex] = {
+                type: 'tool_use',
+                id: event.content_block.id,
+                name: event.content_block.name,
+                input: {},
+              };
 
               // Notify about tool use start
               const startEvent: SSEEvent = {
@@ -336,17 +363,47 @@ export class QueryEngine {
               yield startEvent;
               await streamEvent(startEvent);
             }
-          } else if (event.type === 'content_block_stop') {
+          }
+          // Handle content block delta
+          else if (event.type === 'content_block_delta') {
+            if (event.delta.type === 'text_delta') {
+              const text = event.delta.text;
+              currentText += text;
+              // Update content block text
+              if (contentBlocks[currentBlockIndex]?.type === 'text') {
+                contentBlocks[currentBlockIndex].text = currentText;
+              }
+
+              const deltaEvent: SSEEvent = {
+                type: 'content_block_delta',
+                delta: { type: 'text', text },
+              };
+              yield deltaEvent;
+              await streamEvent(deltaEvent);
+            } else if (event.delta.type === 'input_json_delta') {
+              // Accumulate partial JSON
+              if (currentToolUse) {
+                currentToolInputJson += event.delta.partial_json;
+              }
+            }
+          }
+          // Handle content block stop
+          else if (event.type === 'content_block_stop') {
             // Parse accumulated JSON for tool input
             if (currentToolUse && currentToolInputJson) {
               try {
                 const parsedInput = JSON.parse(currentToolInputJson);
                 currentToolUse.input = parsedInput;
+                // Update content block with parsed input
+                if (contentBlocks[currentBlockIndex]?.type === 'tool_use') {
+                  contentBlocks[currentBlockIndex].input = parsedInput;
+                }
                 currentToolInputJson = '';
               } catch (e) {
                 this.logger.error(`Failed to parse tool input JSON: ${currentToolInputJson}`, e);
               }
             }
+            currentBlockIndex++;
           }
         }
 
@@ -365,11 +422,17 @@ export class QueryEngine {
             content: toolUseBlocks,
           });
 
-          // Log LLM response with tool uses
+          // Log LLM response with complete information
           if (this.sessionStorage) {
             this.sessionStorage.logLlmResponse(sessionId, {
-              role: 'assistant',
-              content: toolUseBlocks,
+              id: responseMessageId,
+              type: 'message',
+              role: responseRole,
+              model: responseModel,
+              content: contentBlocks.length > 0 ? contentBlocks : toolUseBlocks,
+              stop_reason: responseStopReason,
+              stop_sequence: responseStopSequence,
+              usage: responseUsage,
             });
           }
 
@@ -405,11 +468,17 @@ export class QueryEngine {
             content: currentText,
           });
 
-          // Log LLM response with text content
+          // Log LLM response with complete information
           if (this.sessionStorage) {
             this.sessionStorage.logLlmResponse(sessionId, {
-              role: 'assistant',
-              content: currentText,
+              id: responseMessageId,
+              type: 'message',
+              role: responseRole,
+              model: responseModel,
+              content: contentBlocks.length > 0 ? contentBlocks : [{ type: 'text', text: currentText }],
+              stop_reason: responseStopReason,
+              stop_sequence: responseStopSequence,
+              usage: responseUsage,
             });
           }
         }
