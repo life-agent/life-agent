@@ -17,6 +17,21 @@ import type { Logger } from './types.js';
 import { createLogger } from './utils/logger.js';
 
 /**
+ * Format timestamp to human-readable string: yyyy-mm-dd HH:MM:ss.sss
+ */
+function formatTimestamp(timestamp: number): string {
+  const date = new Date(timestamp);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const seconds = String(date.getSeconds()).padStart(2, '0');
+  const milliseconds = String(date.getMilliseconds()).padStart(3, '0');
+  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}.${milliseconds}`;
+}
+
+/**
  * Room class - manages room lifecycle, message storage, and broadcasting
  */
 export class Room {
@@ -83,10 +98,19 @@ export class Room {
   }
 
   /**
-   * Save metadata to file
+   * Save metadata to file with formatted timestamps
    */
   private saveMetadata(): void {
-    writeFileSync(this.metaPath, JSON.stringify(this.metadata, null, 2), 'utf-8');
+    const metadataToSave = {
+      ...this.metadata,
+      createdAt: formatTimestamp(this.metadata.createdAt),
+      updatedAt: formatTimestamp(this.metadata.updatedAt),
+      participants: this.metadata.participants.map(p => ({
+        ...p,
+        joinedAt: formatTimestamp(p.joinedAt),
+      })),
+    };
+    writeFileSync(this.metaPath, JSON.stringify(metadataToSave, null, 2), 'utf-8');
   }
 
   /**
@@ -141,10 +165,12 @@ export class Room {
     this.metadata.updatedAt = Date.now();
     this.saveMetadata();
 
-    // Remove agent if it's an agent
-    if (this.agents.has(id)) {
+    // Remove agent if it's an agent and pause its session
+    const agent = this.agents.get(id);
+    if (agent) {
+      agent.pauseSession(this.roomId);
       this.agents.delete(id);
-      this.logger.info(`Removed agent '${id}' from room`);
+      this.logger.info(`Removed agent '${id}' from room and paused session`);
     }
 
     this.logger.info(`Removed participant '${id}' from room`);
@@ -162,7 +188,10 @@ export class Room {
     // Add as participant if not already
     this.addParticipant(agent.agentId, 'agent', agent.name);
 
-    this.logger.info(`Registered agent '${agent.agentId}' to room`);
+    // Resume agent's session in this room
+    agent.resumeSession(this.roomId);
+
+    this.logger.info(`Registered agent '${agent.agentId}' to room and resumed session`);
   }
 
   /**
@@ -294,7 +323,11 @@ export class Room {
    * Append message to history file
    */
   private appendToHistory(message: RoomMessage): void {
-    const line = JSON.stringify(message) + '\n';
+    const messageToSave = {
+      ...message,
+      createdAt: formatTimestamp(message.createdAt),
+    };
+    const line = JSON.stringify(messageToSave) + '\n';
     appendFileSync(this.historyPath, line, 'utf-8');
   }
 

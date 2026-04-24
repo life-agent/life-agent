@@ -61,7 +61,7 @@ export function createLogger(name: string): Logger {
       target: 'pino-pretty',
       options: {
         colorize: true,
-        translateTime: 'HH:MM:ss',
+        translateTime: 'yyyy-mm-dd HH:MM:ss.l',
         ignore: 'pid,hostname',
       },
     },
@@ -105,7 +105,7 @@ export function createFileLogger(options: FileLoggerOptions): Logger {
           target: 'pino-pretty',
           options: {
             colorize: true,
-            translateTime: 'yyyy-mm-dd HH:MM:ss',
+            translateTime: 'yyyy-mm-dd HH:MM:ss.l',
             ignore: 'pid,hostname',
           },
         }),

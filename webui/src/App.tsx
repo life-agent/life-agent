@@ -79,6 +79,17 @@ function App() {
     loadData()
   }, [])
 
+  // Toggle room status
+  const toggleRoomStatus = useCallback((roomId: string) => {
+    setRooms((prev) =>
+      prev.map((r) =>
+        r.id === roomId
+          ? { ...r, status: r.status === 'active' ? 'paused' : 'active', updatedAt: Date.now() }
+          : r
+      )
+    )
+  }, [])
+
   // Create single chat with an agent
   const createSingleChat = useCallback(
     async (agentId: string) => {
@@ -208,6 +219,7 @@ function App() {
       onSelectRoom={switchRoom}
       onCreateSingleChat={createSingleChat}
       onCreateGroupChat={createGroupChat}
+      onToggleRoomStatus={toggleRoomStatus}
     >
       {activeRoom ? (
         <RoomContainer

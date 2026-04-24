@@ -4,11 +4,13 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { RoomManager } from './room-manager.js';
-import type { RoomMessage } from './room-types.js';
+import type { RoomMessage, RoomAgent } from './room-types.js';
 import type { Logger } from './types.js';
 
 export interface RoomRoutesOptions {
   roomManager: RoomManager;
+  /** Map of agentId -> RoomAgent for looking up agent instances */
+  agents?: Map<string, RoomAgent>;
   logger?: Logger;
 }
 
@@ -26,7 +28,7 @@ export function registerRoomRoutes(
   app: FastifyInstance,
   options: RoomRoutesOptions
 ): void {
-  const { roomManager, logger } = options;
+  const { roomManager, agents = new Map(), logger } = options;
   const apiPrefix = '/api/rooms';
 
   // List all rooms
@@ -219,13 +221,26 @@ export function registerRoomRoutes(
   // Add participant
   app.post(`${apiPrefix}/:roomId/participants`, async (request, reply) => {
     const { roomId } = request.params as { roomId: string };
-    const body = request.body as { user_id?: string; agent_id?: string };
+    const body = request.body as { user_id?: string; agent_id?: string; name?: string };
 
     const room = roomManager.getOrCreateRoom(roomId);
 
     if (body.user_id) {
-      room.addParticipant(body.user_id, 'user');
+      room.addParticipant(body.user_id, 'user', body.name);
       return { room_id: roomId, user_id: body.user_id, action: 'added' };
+    }
+
+    if (body.agent_id) {
+      // Look up agent instance from the agents map
+      const agent = agents.get(body.agent_id);
+      if (agent) {
+        // Register agent to room - this starts/resumes the agent's heartbeat
+        room.registerAgent(agent);
+      } else {
+        // Agent not found in memory, just add as participant
+        room.addParticipant(body.agent_id, 'agent', body.name);
+      }
+      return { room_id: roomId, agent_id: body.agent_id, action: 'added' };
     }
 
     reply.code(400);

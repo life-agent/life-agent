@@ -25,10 +25,18 @@ export interface Room {
   name: string
   type: 'single' | 'group'
   status: 'active' | 'paused'
-  participants: { id: string; type: 'user' | 'agent' }[]
+  participants: RoomParticipant[]
   lastMessage?: string
   unreadCount: number
   updatedAt: number
+}
+
+// Room participant
+export interface RoomParticipant {
+  id: string
+  name: string
+  type: 'user' | 'agent'
+  joinedAt?: number
 }
 
 export interface Session {

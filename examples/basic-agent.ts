@@ -36,7 +36,7 @@ const roomManager = new RoomManager({
 const agents: Agent[] = [];
 
 // Register Room routes (Phase 2) - Global API at root level
-registerRoomRoutes(app, { roomManager });
+registerRoomRoutes(app, { roomManager, agents: agentMap, logger: undefined });
 
 // Create three agents (no port = no built-in server)
 // They will be mounted to the external Fastify server
@@ -469,6 +469,12 @@ agent7.mount(app);
 // Store agents for contact list
 agents.push(agent1, agent2, agent3, agent4, agent5, agent6, agent7);
 
+// Create agent map for Room routes to look up agent instances
+const agentMap = new Map<string, Agent>();
+for (const agent of agents) {
+  agentMap.set(agent.agentId, agent);
+}
+
 // Register agents to RoomManager for Phase 2
 // Agents can be invited to any room (not pre-registered)
 // Rooms are created dynamically when needed
@@ -494,7 +500,7 @@ function restoreRoomAgents(): void {
       if (agentParticipants.length > 0) {
         const room = roomManager.getOrCreateRoom(roomId);
         for (const p of agentParticipants) {
-          const agent = agents.find((a) => a.agentId === p.id);
+          const agent = agentMap.get(p.id);
           if (agent) {
             room.registerAgent(agent);
           }
@@ -558,7 +564,7 @@ app.post('/api/rooms', async (request, reply) => {
   // Add agents as participants
   if (body.agent_ids && body.agent_ids.length > 0) {
     for (const agentId of body.agent_ids) {
-      const agent = agents.find(a => a.agentId === agentId);
+      const agent = agentMap.get(agentId);
       if (agent) {
         room.registerAgent(agent);
       }
@@ -569,7 +575,7 @@ app.post('/api/rooms', async (request, reply) => {
   if (body.name) {
     room.metadata.title = body.name;
   } else if (body.agent_ids && body.agent_ids.length === 1) {
-    const agent = agents.find(a => a.agentId === body.agent_ids![0]);
+    const agent = agentMap.get(body.agent_ids[0]);
     room.metadata.title = agent?.name || 'Single Chat';
   } else {
     room.metadata.title = `Group Chat (${body.agent_ids?.length || 0} agents)`;

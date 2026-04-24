@@ -15,6 +15,21 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlink
 import type { Message, SessionMetadata } from './types.js';
 import type { Logger } from './types.js';
 
+/**
+ * Format timestamp to human-readable string: yyyy-mm-dd HH:MM:ss.sss
+ */
+function formatTimestamp(timestamp: number): string {
+  const date = new Date(timestamp);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const seconds = String(date.getSeconds()).padStart(2, '0');
+  const milliseconds = String(date.getMilliseconds()).padStart(3, '0');
+  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}.${milliseconds}`;
+}
+
 export interface Session {
   id: string;
   agentId: string;
@@ -165,16 +180,19 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
         // For existing session: this should not be used for appending messages
         // Use appendMessage/appendMessages instead
         const metadata = {
-          createdAt: session.createdAt,
-          updatedAt: session.updatedAt,
+          createdAt: formatTimestamp(session.createdAt),
+          updatedAt: formatTimestamp(session.updatedAt),
           messageCount: session.messages.length,
           fileRegistry: session.metadata.fileRegistry,
         };
 
-        // Build lines: metadata + messages
+        // Build lines: metadata + messages (with formatted timestamps)
         const lines: string[] = [
           JSON.stringify(metadata),
-          ...session.messages.map(msg => JSON.stringify(msg)),
+          ...session.messages.map(msg => JSON.stringify({
+            ...msg,
+            timestamp: msg.timestamp ? formatTimestamp(msg.timestamp) : undefined,
+          })),
         ];
 
         // Use append mode if file exists (for resume), otherwise create new
@@ -203,7 +221,11 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
       }
 
       try {
-        appendFileSync(path, JSON.stringify(message) + '\n', 'utf-8');
+        const messageWithFormattedTime = {
+          ...message,
+          timestamp: message.timestamp ? formatTimestamp(message.timestamp) : undefined,
+        };
+        appendFileSync(path, JSON.stringify(messageWithFormattedTime) + '\n', 'utf-8');
         logger?.debug(`Appended message to session ${sessionId}`);
       } catch (error) {
         logger?.error(`Failed to append message to session ${sessionId}:`, error);
@@ -222,7 +244,10 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
       }
 
       try {
-        const lines = messages.map(msg => JSON.stringify(msg));
+        const lines = messages.map(msg => JSON.stringify({
+          ...msg,
+          timestamp: msg.timestamp ? formatTimestamp(msg.timestamp) : undefined,
+        }));
         appendFileSync(path, lines.join('\n') + '\n', 'utf-8');
         logger?.debug(`Appended ${messages.length} messages to session ${sessionId}`);
       } catch (error) {
@@ -300,7 +325,11 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
       }
       const path = getRoomMessagesPath(sessionId);
       try {
-        appendFileSync(path, JSON.stringify(message) + '\n', 'utf-8');
+        const messageWithFormattedTime = {
+          ...message,
+          createdAt: formatTimestamp(message.createdAt),
+        };
+        appendFileSync(path, JSON.stringify(messageWithFormattedTime) + '\n', 'utf-8');
         logger?.debug(`Appended room message ${message.id} to session ${sessionId}`);
       } catch (error) {
         logger?.error(`Failed to append room message to session ${sessionId}:`, error);
@@ -353,7 +382,7 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
       const logFile = getLlmLogPath(sessionId);
       const logEntry = {
         type: 'request',
-        timestamp: Date.now(),
+        timestamp: formatTimestamp(Date.now()),
         data: request,
       };
 
@@ -374,7 +403,7 @@ export function createSessionStorage(options: SessionStorageOptions): SessionSto
       const logFile = getLlmLogPath(sessionId);
       const logEntry = {
         type: 'response',
-        timestamp: Date.now(),
+        timestamp: formatTimestamp(Date.now()),
         data: response,
       };
 

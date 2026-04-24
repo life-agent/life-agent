@@ -33,14 +33,28 @@ if [ -n "$PIDS" ]; then
         for PID in "${STILL_RUNNING[@]}"; do
             kill -9 "$PID" 2>/dev/null
         done
-        sleep 1
     fi
 fi
 
-# Verify port is released
-if lsof -i :${PORT} >/dev/null 2>&1; then
-    echo "❌ Failed to stop server on port ${PORT}"
-    exit 1
+# Wait for port to be released (max 5 seconds)
+for i in {1..5}; do
+    if ! lsof -i :${PORT} >/dev/null 2>&1; then
+        echo "✅ Server stopped successfully"
+        exit 0
+    fi
+    sleep 1
+done
+
+# Check if original PIDs are gone (might be a new server started)
+if [ -n "$PIDS" ]; then
+    for PID in "${PID_ARRAY[@]}"; do
+        if kill -0 "$PID" 2>/dev/null; then
+            echo "❌ Process $PID still exists after kill -9"
+            exit 1
+        fi
+    done
+    echo "✅ Original processes stopped (port may have new listener)"
+    exit 0
 fi
 
 echo "✅ Server stopped successfully"
