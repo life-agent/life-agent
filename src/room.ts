@@ -519,13 +519,8 @@ export class Room {
 
     for (const [agentId, agent] of this.agents) {
       try {
-        // Skip the sender if it's an agent (don't notify self)
-        if (message.senderType === 'agent' && message.senderId === agentId) {
-          continue;
-        }
-
-        // Call agent's listen method with participants context
-        // sessionId = roomId
+        // Notify all agents including the sender
+        // This ensures each agent can see their own messages in history
         agent.listen(message, this.roomId, participants);
       } catch (error) {
         this.logger.error(`Failed to notify agent ${agentId}:`, error);

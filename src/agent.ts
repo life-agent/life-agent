@@ -342,23 +342,10 @@ export class Agent implements RoomAgent {
    * @param participants List of participants in the room (for group chat context)
    */
   listen(message: RoomMessage, sessionId: string, participants?: RoomParticipant[]): void {
-    // Skip messages from self (avoid echo) - do NOT persist self messages
-    if (message.senderType === 'agent' && message.senderId === this.agentId) {
-      this.logger.debug(`Ignoring message from self ${message.senderId} in session ${sessionId}`);
-      return;
-    }
-
-    this.logger.info(`Received message in session ${sessionId} from ${message.senderType} '${message.senderId}': ${message.content.slice(0, 50)}...`);
+    const isSelfMessage = message.senderType === 'agent' && message.senderId === this.agentId;
 
     // Get or create session
     const session = this.getSession(sessionId);
-
-    // Log to room perspective
-    const rooms = (this as any).rooms as Map<string, Room> | undefined;
-    const room = rooms?.get(sessionId);
-    if (room) {
-      room.logAgentMessageReceived(this.agentId, message.id, message.senderType, message.senderId);
-    }
 
     // Set group chat context if participants provided
     if (participants && participants.length > 0) {
@@ -367,6 +354,7 @@ export class Agent implements RoomAgent {
 
     // Persist ALL room messages to disk (append-only, never deleted)
     // This creates a complete, auditable history of the conversation
+    // INCLUDING self messages - so agent can see what they said before
     this.sessionStorage.appendRoomMessage(sessionId, {
       id: message.id,
       senderType: message.senderType,
@@ -375,6 +363,22 @@ export class Agent implements RoomAgent {
       content: message.content,
       createdAt: message.createdAt,
     });
+
+    if (isSelfMessage) {
+      // For self messages: only persist to history, don't log or process further
+      this.logger.debug(`Persisted self message ${message.id} to session ${sessionId}`);
+      return;
+    }
+
+    this.logger.info(`Received message in session ${sessionId} from ${message.senderType} '${message.senderId}': ${message.content.slice(0, 50)}...`);
+
+    // Log to room perspective
+    const rooms = (this as any).rooms as Map<string, Room> | undefined;
+    const room = rooms?.get(sessionId);
+    if (room) {
+      room.logAgentMessageReceived(this.agentId, message.id, message.senderType, message.senderId);
+    }
+
     this.logger.info(`Persisted room message ${message.id} to session ${sessionId}`);
 
     // Note: Room scheduler will decide when to call processSession()
