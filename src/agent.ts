@@ -14,6 +14,7 @@ import type { FastifyInstance } from 'fastify';
 import { MemoryManager } from './memory.js';
 import { SessionMemoryManager } from './session-memory.js';
 import type { RoomMessage, RoomAgent, RoomParticipant } from './room-types.js';
+import type { Room } from './room.js';
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { MCPClientManager } from './mcp/manager.js';
@@ -24,28 +25,6 @@ export type { Tool, AgentConfig };
 export { MemoryManager };
 export { SessionMemoryManager };
 export { registerAgentRoutes };
-
-/**
- * Session state for Phase 2
- */
-interface SessionState {
-  status: 'active' | 'paused';
-  lastProcessedAt: number;
-  lastMessageAt: number;
-  /** Last processed room message ID from messages.jsonl */
-  lastProcessedMessageId?: string;
-}
-
-/**
- * Session heartbeat handler
- */
-interface SessionHeartbeat {
-  sessionId: string;
-  intervalId?: ReturnType<typeof setInterval>;
-  state: SessionState;
-  /** Timestamp (ms) for the next scheduled heartbeat. Undefined while processing. */
-  nextHeartbeatAt?: number;
-}
 
 /**
  * Agent - Main entry point for Phase 2
@@ -71,32 +50,6 @@ export class Agent implements RoomAgent {
   private enableWebUI: boolean;
   memoryManager?: MemoryManager;
   private mcpManager?: MCPClientManager;
-
-  /**
-   * Session heartbeats - each session has its own loop
-   */
-  private sessionHeartbeats: Map<string, SessionHeartbeat> = new Map();
-
-  /**
-   * Heartbeat check interval in milliseconds (default: 3 seconds)
-   */
-  private heartbeatInterval: number = 3000;
-
-  /**
-   * Heartbeat cooldown period after processing (default: 30 seconds, randomized)
-   */
-  private heartbeatCooldown: number = 30000;
-
-  /**
-   * Random offset range for heartbeat cooldown (0-30 seconds)
-   * This prevents multiple agents from triggering simultaneously
-   */
-  private heartbeatRandomOffset: number = 30000;
-
-  /**
-   * Max idle time before proactive check (default: 5 minutes)
-   */
-  private maxIdleTime: number = 5 * 60 * 1000;
 
   constructor(config: AgentConfig) {
     this.agentId = config.agentId;
@@ -400,6 +353,13 @@ export class Agent implements RoomAgent {
     // Get or create session
     const session = this.getSession(sessionId);
 
+    // Log to room perspective
+    const rooms = (this as any).rooms as Map<string, Room> | undefined;
+    const room = rooms?.get(sessionId);
+    if (room) {
+      room.logAgentMessageReceived(this.agentId, message.id, message.senderType, message.senderId);
+    }
+
     // Set group chat context if participants provided
     if (participants && participants.length > 0) {
       session.groupChatContext = { participants, myName: this.name, roomId: sessionId };
@@ -417,321 +377,181 @@ export class Agent implements RoomAgent {
     });
     this.logger.info(`Persisted room message ${message.id} to session ${sessionId}`);
 
-    // For user messages: accelerate heartbeat so we respond quickly
-    if (message.senderType === 'user') {
-      this.accelerateHeartbeat(sessionId);
-    }
-
-    // Initialize or update heartbeat for this session
-    this.initializeSessionHeartbeat(sessionId);
-    this.updateSessionState(sessionId, { lastMessageAt: message.createdAt });
+    // Note: Room scheduler will decide when to call processSession()
+    // No need to trigger heartbeat here - Room handles scheduling
   }
 
-  /**
-   * Decide whether this agent should process a message
-   * - User messages: always process (they are commands/instructions)
-   * - Agent messages: process only if mentioned by name
-   */
-  /**
-   * Initialize heartbeat loop for a session
-   *
-   * Uses a short polling interval (3s) to check whether the cooldown period
-   * (30s) has elapsed.  This guarantees that processing time never counts
-   * toward the cooldown and that a heartbeat can never be re-entered while
-   * another tick is still running.
-   */
-  private initializeSessionHeartbeat(sessionId: string): void {
-    if (this.sessionHeartbeats.has(sessionId)) {
-      return; // Already initialized
-    }
-
-    // Load or create session state
-    const state = this.loadSessionState(sessionId);
-
-    // Create heartbeat handler – schedule first heartbeat immediately
-    const heartbeat: SessionHeartbeat = {
-      sessionId,
-      state,
-      nextHeartbeatAt: Date.now(),
-    };
-
-    // Start polling loop (lightweight – just a timestamp check)
-    heartbeat.intervalId = setInterval(() => {
-      const now = Date.now();
-      const hb = this.sessionHeartbeats.get(sessionId);
-      if (!hb || hb.nextHeartbeatAt === undefined) {
-        return; // Still processing or already stopped
-      }
-      if (now < hb.nextHeartbeatAt) {
-        return; // Cooldown not elapsed yet
-      }
-
-      // Lock: clear the target so concurrent polls are ignored
-      hb.nextHeartbeatAt = undefined;
-
-      // Run the heavy work – awaited so only one tick is ever active
-      this.heartbeatTick(sessionId)
-        .catch((err) => {
-          this.logger.error(`Heartbeat tick failed for session ${sessionId}:`, err);
-        })
-        .finally(() => {
-          const currentHb = this.sessionHeartbeats.get(sessionId);
-          if (currentHb) {
-            // Schedule next heartbeat: now + randomized cooldown (processing time is NOT included)
-            currentHb.nextHeartbeatAt = Date.now() + this.getRandomizedCooldown();
-          }
-        });
-    }, this.heartbeatInterval);
-
-    this.sessionHeartbeats.set(sessionId, heartbeat);
-    this.logger.info(`Started heartbeat for session ${sessionId}`);
-  }
 
   /**
-   * Get randomized heartbeat cooldown time
-   * Base cooldown + random offset to prevent agents from triggering simultaneously
+   * Get count of pending messages waiting to be processed (called by Room scheduler)
    */
-  private getRandomizedCooldown(): number {
-    const randomOffset = Math.floor(Math.random() * this.heartbeatRandomOffset);
-    return this.heartbeatCooldown + randomOffset;
-  }
-
-  /**
-   * Accelerate heartbeat for a session (called when user message arrives).
-   * Sets next heartbeat to 3 seconds from now so we respond quickly.
-   */
-  private accelerateHeartbeat(sessionId: string): void {
-    const heartbeat = this.sessionHeartbeats.get(sessionId);
-    if (!heartbeat) return;
-
-    // Only accelerate if we are not currently processing (nextHeartbeatAt is defined)
-    if (heartbeat.nextHeartbeatAt !== undefined) {
-      const accelerated = Date.now() + this.heartbeatInterval; // 3 seconds
-      // Only move forward (don't delay if already sooner)
-      if (accelerated < heartbeat.nextHeartbeatAt) {
-        heartbeat.nextHeartbeatAt = accelerated;
-        this.logger.info(`Accelerated heartbeat for session ${sessionId} to ${this.heartbeatInterval}ms`);
-      }
-    }
-  }
-
-  /**
-   * Load session state from meta.json
-   */
-  private loadSessionState(sessionId: string): SessionState {
+  getPendingMessageCount(sessionId: string): number {
     const sessionDir = join(this.dataDir, 'sessions', sessionId);
     const metaPath = join(sessionDir, 'meta.json');
+    let lastProcessedMessageId: string | undefined;
 
     if (existsSync(metaPath)) {
       try {
         const content = readFileSync(metaPath, 'utf-8');
         const meta = JSON.parse(content);
-        return {
-          status: meta.status || 'active',
-          lastProcessedAt: meta.lastProcessedAt || 0,
-          lastMessageAt: meta.lastMessageAt || 0,
-          lastProcessedMessageId: meta.lastProcessedMessageId,
-        };
-      } catch (error) {
-        this.logger.error(`Failed to load session state for ${sessionId}:`, error);
+        lastProcessedMessageId = meta.lastProcessedMessageId;
+      } catch {
+        // Ignore errors
       }
     }
 
-    // Default state
-    return {
-      status: 'active',
-      lastProcessedAt: 0,
-      lastMessageAt: 0,
-    };
+    const pendingMessages = this.sessionStorage.getPendingRoomMessages(sessionId, lastProcessedMessageId);
+    return pendingMessages.length;
   }
 
   /**
-   * Save session state to meta.json
+   * Process session messages - called by Room scheduler (Phase 2)
    */
-  private saveSessionState(sessionId: string, state: SessionState): void {
-    const sessionDir = join(this.dataDir, 'sessions', sessionId);
+  async processSession(sessionId: string): Promise<void> {
+    const session = this.getSession(sessionId);
 
-    // Ensure directory exists
-    if (!existsSync(sessionDir)) {
-      mkdirSync(sessionDir, { recursive: true });
-    }
-
-    const metaPath = join(sessionDir, 'meta.json');
-    writeFileSync(metaPath, JSON.stringify(state, null, 2), 'utf-8');
-  }
-
-  /**
-   * Update session state
-   */
-  private updateSessionState(sessionId: string, updates: Partial<SessionState>): void {
-    const heartbeat = this.sessionHeartbeats.get(sessionId);
-    if (!heartbeat) return;
-
-    heartbeat.state = { ...heartbeat.state, ...updates };
-    this.saveSessionState(sessionId, heartbeat.state);
-  }
-
-  /**
-   * Heartbeat tick - called every interval
-   */
-  private async heartbeatTick(sessionId: string): Promise<void> {
-    const heartbeat = this.sessionHeartbeats.get(sessionId);
-    if (!heartbeat) return;
-
-    const { state } = heartbeat;
-
-    // Check if paused
-    if (state.status === 'paused') {
+    // Check if session is paused
+    if (session.isPaused()) {
       this.logger.debug(`Session ${sessionId} is paused, skipping`);
       return;
     }
 
-    // Check trigger conditions:
-    // 1. Has pending room messages not yet processed - always process
-    // 2. Idle time exceeded AND proactive speaking enabled
-    const pendingMessages = this.sessionStorage.getPendingRoomMessages(sessionId, state.lastProcessedMessageId);
-    const hasPendingInputs = pendingMessages.length > 0;
-    const now = Date.now();
-    const idleTimeExceeded = now - state.lastProcessedAt > this.maxIdleTime;
+    // Get room reference for file locking
+    const rooms = (this as any).rooms as Map<string, Room> | undefined;
+    const room = rooms?.get(sessionId);
 
-    if (!hasPendingInputs) {
-      if (!idleTimeExceeded) {
-        return; // No pending inputs and idle time not exceeded
-      }
-      // Idle time exceeded - check if should proactively speak
-      if (!this.shouldProactivelySpeak(sessionId)) {
-        this.logger.debug(`Session ${sessionId} idle but proactive speaking disabled`);
-        // Update lastProcessedAt to prevent repeated idle checks
-        this.updateSessionState(sessionId, { lastProcessedAt: now });
+    // Try to acquire file lock before processing
+    if (room) {
+      const lockAcquired = room.acquireLock(this.agentId);
+      room.logLockAttempt(this.agentId, lockAcquired, lockAcquired ? undefined : 'Lock held by another agent');
+      if (!lockAcquired) {
+        this.logger.info(`Could not acquire lock for session ${sessionId}, another agent is processing. Skipping.`);
         return;
       }
+      this.logger.info(`Acquired lock for session ${sessionId}`);
     }
-
-    this.logger.info(`Processing session ${sessionId} (pendingInputs: ${hasPendingInputs}, proactive: ${!hasPendingInputs && idleTimeExceeded})`);
-
-    // Process the session
-    const processed = await this.processSession(sessionId);
-
-    // Update last processed time
-    if (processed) {
-      this.updateSessionState(sessionId, { lastProcessedAt: now });
-    }
-  }
-
-  /**
-   * Process session messages - called by heartbeat loop (Phase 2)
-   * @returns true if processed messages, false otherwise
-   */
-  private async processSession(sessionId: string): Promise<boolean> {
-    const session = this.getSession(sessionId);
-
-    // Get pending room messages from persistent storage
-    const heartbeat = this.sessionHeartbeats.get(sessionId);
-    const pendingMessages = this.sessionStorage.getPendingRoomMessages(
-      sessionId,
-      heartbeat?.state.lastProcessedMessageId
-    );
-
-    if (pendingMessages.length === 0) {
-      this.logger.info(`No pending messages in session ${sessionId}, skipping`);
-      return false;
-    }
-
-    // Prepare input for QueryEngine - include sender info so LLM knows who said what
-    // Format: [User|user_xxx] for user messages, [AgentName|agentId] for agent messages
-    const userInput = pendingMessages.map((p) => {
-      const senderLabel = p.senderType === 'user' ? '用户' : p.senderName;
-      return `[${senderLabel}|${p.senderId}]\n${p.content}`;
-    }).join('\n\n---\n\n');
-
-    this.logger.info(`Calling QueryEngine for session ${sessionId}...`);
 
     try {
-      // Get room reference for streaming (set by Room.registerAgent)
-      const room = (this as any).room as {
-        startMessageStream: (senderId: string) => string;
-        broadcastDelta: (messageId: string, text: string) => void;
-        completeMessageStream: (messageId: string, fullContent: string, senderId: string) => void;
-      } | undefined;
+      // Load session state from meta.json
+      const sessionDir = join(this.dataDir, 'sessions', sessionId);
+      const metaPath = join(sessionDir, 'meta.json');
+      let lastProcessedMessageId: string | undefined;
 
-      if (!room) {
-        this.logger.warn(`No room reference for agent ${this.agentId}, falling back to silent mode`);
-        // Still consume the stream but don't broadcast
-        for await (const _event of session.stream(userInput, this.dataDir)) {
-          // consume but don't store
-        }
-        return true;
-      }
-
-      // Start a new message stream
-      const messageId = room.startMessageStream(this.agentId);
-      const contentParts: string[] = [];
-
-      // Stream events from QueryEngine - broadcast in real-time
-      for await (const event of session.stream(userInput, this.dataDir)) {
-        if (event.type === 'content_block_delta' && event.delta?.text) {
-          const text = event.delta.text;
-          // Broadcast immediately for true streaming effect
-          room.broadcastDelta(messageId, text);
-          contentParts.push(text);
+      if (existsSync(metaPath)) {
+        try {
+          const content = readFileSync(metaPath, 'utf-8');
+          const meta = JSON.parse(content);
+          lastProcessedMessageId = meta.lastProcessedMessageId;
+        } catch (error) {
+          this.logger.error(`Failed to load session state for ${sessionId}:`, error);
         }
       }
 
-      // Complete the stream with full content
-      const fullContent = contentParts.join('');
-      if (fullContent) {
-        room.completeMessageStream(messageId, fullContent, this.agentId);
-        this.logger.info(`Agent spoke in session ${sessionId} with ${contentParts.length} deltas`);
-      } else {
-        this.logger.info(`Agent remained silent in session ${sessionId}`);
+      // Get pending room messages from persistent storage
+      const pendingMessages = this.sessionStorage.getPendingRoomMessages(
+        sessionId,
+        lastProcessedMessageId
+      );
+
+      if (pendingMessages.length === 0) {
+        this.logger.info(`No pending messages in session ${sessionId}, skipping`);
+        if (room) {
+          room.logProcessingDecision(this.agentId, 'SKIP', 'No pending messages');
+        }
+        return;
       }
 
-      // Mark room messages as processed
-      const lastMessageId = pendingMessages[pendingMessages.length - 1].id;
-      this.updateSessionState(sessionId, { lastProcessedMessageId: lastMessageId });
-    } catch (error) {
-      this.logger.error(`Failed to process session ${sessionId}:`, error);
-      // Do NOT update lastProcessedMessageId on error so messages will be retried
+      // Log processing decision
+      if (room) {
+        room.logProcessingDecision(this.agentId, 'PROCESS', `${pendingMessages.length} pending messages`);
+      }
+
+      // Prepare input for QueryEngine - include sender info so LLM knows who said what
+      const userInput = pendingMessages.map((p) => {
+        const senderLabel = p.senderType === 'user' ? '用户' : p.senderName;
+        return `[${senderLabel}|${p.senderId}]\n${p.content}`;
+      }).join('\n\n---\n\n');
+
+      this.logger.info(`Calling QueryEngine for session ${sessionId}...`);
+
+      try {
+        if (!room) {
+          this.logger.warn(`No room reference for agent ${this.agentId} in session ${sessionId}, falling back to silent mode`);
+          for await (const _event of session.stream(userInput, this.dataDir)) {
+            // consume but don't store
+          }
+          return;
+        }
+
+        // Start a new message stream
+        const messageId = room.startMessageStream(this.agentId);
+        room.logStreamStart(this.agentId, messageId);
+        const contentParts: string[] = [];
+
+        // Stream events from QueryEngine - broadcast in real-time
+        for await (const event of session.stream(userInput, this.dataDir)) {
+          if (event.type === 'content_block_delta' && event.delta?.text) {
+            const text = event.delta.text;
+            // Broadcast immediately for true streaming effect
+            room.broadcastDelta(messageId, text);
+            contentParts.push(text);
+          }
+        }
+
+        // Complete the stream with full content
+        const fullContent = contentParts.join('');
+        if (fullContent) {
+          room.completeMessageStream(messageId, fullContent, this.agentId);
+          room.logStreamComplete(this.agentId, messageId, fullContent.length);
+          this.logger.info(`Agent spoke in session ${sessionId} with ${contentParts.length} deltas`);
+          room.logAgentSpeech(this.agentId, messageId, fullContent.length, contentParts.length);
+        } else {
+          this.logger.info(`Agent remained silent in session ${sessionId}`);
+          room.logAgentSilence(this.agentId, 'No content generated');
+        }
+
+        // Mark room messages as processed - save state to meta.json
+        const lastMessageId = pendingMessages[pendingMessages.length - 1].id;
+        if (!existsSync(sessionDir)) {
+          mkdirSync(sessionDir, { recursive: true });
+        }
+        const state = {
+          lastProcessedMessageId: lastMessageId,
+          lastProcessedAt: Date.now(),
+        };
+        writeFileSync(metaPath, JSON.stringify(state, null, 2), 'utf-8');
+      } catch (error) {
+        this.logger.error(`Failed to process session ${sessionId}:`, error);
+      }
+    } finally {
+      // Always release the lock
+      if (room) {
+        room.releaseLock(this.agentId);
+        room.logLockRelease(this.agentId);
+        this.logger.info(`Released lock for session ${sessionId}`);
+      }
     }
-
-    return true;
-  }
-
-  /**
-   * Check if Agent should proactively speak
-   * This will be enhanced with self-awareness logic in the future
-   */
-  private shouldProactivelySpeak(_sessionId: string): boolean {
-    // For now, always return false to keep it simple
-    // In the future, this will check self-awareness conditions
-    return false;
   }
 
   /**
    * Pause a session
    */
   pauseSession(sessionId: string): void {
-    this.updateSessionState(sessionId, { status: 'paused' });
-    this.logger.info(`Session ${sessionId} paused`);
+    const session = this.getSession(sessionId);
+    if (session) {
+      session.setPaused(true);
+      this.logger.info(`Session ${sessionId} paused`);
+    }
   }
 
   /**
    * Resume a session
    */
   resumeSession(sessionId: string): void {
-    this.updateSessionState(sessionId, { status: 'active' });
-    this.logger.info(`Session ${sessionId} resumed`);
-  }
-
-  /**
-   * Stop heartbeat for a session
-   */
-  stopSessionHeartbeat(sessionId: string): void {
-    const heartbeat = this.sessionHeartbeats.get(sessionId);
-    if (heartbeat?.intervalId) {
-      clearInterval(heartbeat.intervalId);
-      this.sessionHeartbeats.delete(sessionId);
-      this.logger.info(`Stopped heartbeat for session ${sessionId}`);
+    const session = this.getSession(sessionId);
+    if (session) {
+      session.setPaused(false);
+      this.logger.info(`Session ${sessionId} resumed`);
     }
   }
 }

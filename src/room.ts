@@ -3,7 +3,7 @@
  * Phase 2: Multi-user, multi-agent chat room
  */
 
-import { existsSync, mkdirSync, writeFileSync, appendFileSync, readFileSync } from 'fs';
+import { existsSync, mkdirSync, writeFileSync, appendFileSync, readFileSync, unlinkSync, renameSync } from 'fs';
 import { join } from 'path';
 import type {
   RoomMessage,
@@ -40,12 +40,23 @@ export class Room {
   roomDir: string;
   historyPath: string;
   metaPath: string;
+  lockPath: string;
+  roomLogPath: string;
   metadata!: RoomMetadata;
   agents: Map<string, RoomAgent> = new Map();
   connections: Map<string, SSEConnection> = new Map();
   // Track active message streams: messageId -> senderId
   private activeStreams: Map<string, string> = new Map();
   logger: Logger;
+  // Lock expiration time in milliseconds (5 minutes)
+  private readonly LOCK_EXPIRATION = 5 * 60 * 1000;
+
+  // Room-level heartbeat scheduling
+  private heartbeatInterval: NodeJS.Timeout | null = null;
+  private lastSpeaker: string | null = null;
+  private readonly HEARTBEAT_INTERVAL = 3000; // 3 seconds polling
+  private readonly SPEAKER_COOLDOWN = 30000; // 30 seconds minimum between same agent speaking
+  private agentCooldowns: Map<string, number> = new Map(); // agentId -> nextAvailableAt
 
   constructor(config: RoomConfig) {
     this.roomId = config.roomId;
@@ -53,6 +64,8 @@ export class Room {
     this.roomDir = join(this.rootDir, 'rooms', this.roomId);
     this.historyPath = join(this.roomDir, 'history.jsonl');
     this.metaPath = join(this.roomDir, 'meta.json');
+    this.lockPath = join(this.roomDir, '.lock');
+    this.roomLogPath = join(this.roomDir, 'room.log');
     this.logger = config.logger || createLogger(`Room:${this.roomId}`);
 
     // Initialize room directory and files
@@ -92,6 +105,11 @@ export class Room {
     // Initialize history file if not exists
     if (!existsSync(this.historyPath)) {
       writeFileSync(this.historyPath, '', 'utf-8');
+    }
+
+    // Initialize room log file
+    if (!existsSync(this.roomLogPath)) {
+      writeFileSync(this.roomLogPath, '', 'utf-8');
     }
 
     this.logger.info(`Room '${this.roomId}' initialized`);
@@ -182,8 +200,11 @@ export class Room {
   registerAgent(agent: RoomAgent): void {
     this.agents.set(agent.agentId, agent);
 
-    // Store room reference in agent for streaming access
-    (agent as any).room = this;
+    // Store room reference in agent for streaming access (support multi-room)
+    if (!(agent as any).rooms) {
+      (agent as any).rooms = new Map<string, Room>();
+    }
+    (agent as any).rooms.set(this.roomId, this);
 
     // Add as participant if not already
     this.addParticipant(agent.agentId, 'agent', agent.name);
@@ -192,6 +213,137 @@ export class Room {
     agent.resumeSession(this.roomId);
 
     this.logger.info(`Registered agent '${agent.agentId}' to room and resumed session`);
+
+    // Start room heartbeat if not already running
+    this.startHeartbeat();
+  }
+
+  /**
+   * Start room-level heartbeat for scheduling agent responses
+   */
+  private startHeartbeat(): void {
+    if (this.heartbeatInterval) {
+      return; // Already running
+    }
+
+    this.logger.info(`Starting room heartbeat for ${this.roomId}`);
+    this.logRoomEvent('HEARTBEAT_STARTED', { interval: this.HEARTBEAT_INTERVAL });
+
+    this.heartbeatInterval = setInterval(() => {
+      this.scheduleNextSpeaker().catch((err) => {
+        this.logger.error(`Error in heartbeat tick:`, err);
+      });
+    }, this.HEARTBEAT_INTERVAL);
+  }
+
+  /**
+   * Stop room heartbeat
+   */
+  private stopHeartbeat(): void {
+    if (this.heartbeatInterval) {
+      clearInterval(this.heartbeatInterval);
+      this.heartbeatInterval = null;
+      this.logger.info(`Stopped room heartbeat for ${this.roomId}`);
+      this.logRoomEvent('HEARTBEAT_STOPPED', {});
+    }
+  }
+
+  /**
+   * Schedule next speaker - Room-level decision making
+   */
+  private async scheduleNextSpeaker(): Promise<void> {
+    // Skip if room is paused
+    if (this.metadata.status === 'paused') {
+      return;
+    }
+
+    const now = Date.now();
+
+    // Find agents with pending messages who are not on cooldown
+    const availableAgents: Array<{ id: string; agent: RoomAgent; pendingCount: number }> = [];
+
+    for (const [agentId, agent] of this.agents) {
+      // Check cooldown
+      const cooldownUntil = this.agentCooldowns.get(agentId) || 0;
+      if (now < cooldownUntil) {
+        continue; // Agent is on cooldown
+      }
+
+      // Check if agent has pending messages
+      const pendingCount = agent.getPendingMessageCount(this.roomId);
+      if (pendingCount > 0) {
+        availableAgents.push({ id: agentId, agent, pendingCount });
+      }
+    }
+
+    if (availableAgents.length === 0) {
+      return; // No available agents
+    }
+
+    // Selection strategy: round-robin from last speaker
+    let selectedIndex = 0;
+    if (this.lastSpeaker) {
+      const lastIndex = availableAgents.findIndex(a => a.id === this.lastSpeaker);
+      if (lastIndex !== -1) {
+        selectedIndex = (lastIndex + 1) % availableAgents.length;
+      }
+    }
+
+    const selected = availableAgents[selectedIndex];
+
+    // Log scheduling decision
+    this.logRoomEvent('SPEAKER_SCHEDULED', {
+      agentId: selected.id,
+      pendingCount: selected.pendingCount,
+      availableAgents: availableAgents.map(a => a.id),
+      strategy: 'round-robin',
+    });
+
+    // Update state
+    this.lastSpeaker = selected.id;
+    this.agentCooldowns.set(selected.id, now + this.SPEAKER_COOLDOWN);
+
+    // Trigger agent processing
+    try {
+      await selected.agent.processSession(this.roomId);
+    } catch (error) {
+      this.logger.error(`Agent ${selected.id} failed to process session:`, error);
+      this.logRoomEvent('SPEAKER_FAILED', { agentId: selected.id, error: String(error) });
+    }
+  }
+
+  /**
+   * Manually trigger a specific agent to process (for user message acceleration)
+   */
+  async accelerateAgent(agentId: string): Promise<void> {
+    const agent = this.agents.get(agentId);
+    if (!agent) {
+      this.logger.warn(`Cannot accelerate: agent ${agentId} not found`);
+      return;
+    }
+
+    // Remove cooldown for this agent
+    this.agentCooldowns.delete(agentId);
+
+    this.logRoomEvent('AGENT_ACCELERATED', { agentId });
+
+    // Trigger immediate processing
+    try {
+      await agent.processSession(this.roomId);
+    } catch (error) {
+      this.logger.error(`Accelerated agent ${agentId} failed to process:`, error);
+    }
+  }
+
+  /**
+   * Generic room event logging
+   */
+  private logRoomEvent(event: string, data: Record<string, unknown>): void {
+    this.writeRoomLog({
+      event,
+      ...data,
+      timestamp: Date.now(),
+    });
   }
 
   /**
@@ -423,6 +575,9 @@ export class Room {
     this.metadata.updatedAt = Date.now();
     this.saveMetadata();
 
+    // Stop heartbeat scheduling
+    this.stopHeartbeat();
+
     // Pause all agents' sessions in this room
     for (const [agentId, agent] of this.agents) {
       try {
@@ -496,5 +651,282 @@ export class Room {
    */
   getParticipants(): RoomParticipant[] {
     return [...this.metadata.participants];
+  }
+
+  /**
+   * Acquire file lock for this room
+   * @param agentId The agent attempting to acquire the lock
+   * @returns true if lock acquired, false if already locked by another agent
+   */
+  acquireLock(agentId: string): boolean {
+    try {
+      // Check if lock exists and is still valid
+      if (existsSync(this.lockPath)) {
+        const lockContent = readFileSync(this.lockPath, 'utf-8');
+        const lockInfo = JSON.parse(lockContent);
+        const now = Date.now();
+
+        // Check if lock has expired (5 minutes)
+        if (now - lockInfo.timestamp < this.LOCK_EXPIRATION) {
+          // Lock is still valid
+          if (lockInfo.agentId === agentId) {
+            // Same agent re-acquiring, update timestamp
+            this.writeLock(agentId);
+            this.logger.debug(`Agent '${agentId}' re-acquired lock for room ${this.roomId}`);
+            return true;
+          }
+          this.logger.warn(`Room ${this.roomId} is locked by agent '${lockInfo.agentId}' since ${new Date(lockInfo.timestamp).toISOString()}`);
+          return false;
+        }
+        // Lock expired, can be stolen
+        this.logger.warn(`Lock for room ${this.roomId} expired (owned by '${lockInfo.agentId}'), stealing lock`);
+      }
+
+      // Acquire lock
+      this.writeLock(agentId);
+      this.logger.info(`Agent '${agentId}' acquired lock for room ${this.roomId}`);
+      return true;
+    } catch (error) {
+      this.logger.error(`Failed to acquire lock for room ${this.roomId}:`, error);
+      // On error, allow proceeding (fail open)
+      return true;
+    }
+  }
+
+  /**
+   * Release file lock for this room
+   * @param agentId The agent attempting to release the lock
+   * @returns true if lock released, false if not owned by this agent
+   */
+  releaseLock(agentId: string): boolean {
+    try {
+      if (!existsSync(this.lockPath)) {
+        this.logger.warn(`No lock to release for room ${this.roomId}`);
+        return true;
+      }
+
+      const lockContent = readFileSync(this.lockPath, 'utf-8');
+      const lockInfo = JSON.parse(lockContent);
+
+      if (lockInfo.agentId !== agentId) {
+        this.logger.warn(`Agent '${agentId}' cannot release lock owned by '${lockInfo.agentId}'`);
+        return false;
+      }
+
+      // Use atomic rename for deletion safety
+      unlinkSync(this.lockPath);
+      this.logger.info(`Agent '${agentId}' released lock for room ${this.roomId}`);
+      return true;
+    } catch (error) {
+      this.logger.error(`Failed to release lock for room ${this.roomId}:`, error);
+      return false;
+    }
+  }
+
+  /**
+   * Check if room is currently locked
+   */
+  isLocked(): boolean {
+    try {
+      if (!existsSync(this.lockPath)) {
+        return false;
+      }
+
+      const lockContent = readFileSync(this.lockPath, 'utf-8');
+      const lockInfo = JSON.parse(lockContent);
+      const now = Date.now();
+
+      // Check if lock has expired
+      return now - lockInfo.timestamp < this.LOCK_EXPIRATION;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  /**
+   * Get current lock info
+   */
+  getLockInfo(): { agentId: string; timestamp: number; pid: number } | null {
+    try {
+      if (!existsSync(this.lockPath)) {
+        return null;
+      }
+
+      const lockContent = readFileSync(this.lockPath, 'utf-8');
+      const lockInfo = JSON.parse(lockContent);
+      const now = Date.now();
+
+      // Check if lock has expired
+      if (now - lockInfo.timestamp >= this.LOCK_EXPIRATION) {
+        return null;
+      }
+
+      return lockInfo;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /**
+   * Write lock file atomically
+   */
+  private writeLock(agentId: string): void {
+    const lockInfo = {
+      agentId,
+      timestamp: Date.now(),
+      pid: process.pid,
+    };
+
+    // Write to temp file then rename for atomicity
+    const tempPath = `${this.lockPath}.tmp`;
+    writeFileSync(tempPath, JSON.stringify(lockInfo, null, 2), 'utf-8');
+    renameSync(tempPath, this.lockPath);
+  }
+
+  /**
+   * Room-level logging - records activities from Room's perspective
+   * This provides a centralized view of all agent activities in this room
+   */
+
+  /**
+   * Log agent message reception (感知消息)
+   */
+  logAgentMessageReceived(agentId: string, messageId: string, senderType: string, senderId: string): void {
+    this.writeRoomLog({
+      event: 'AGENT_MESSAGE_RECEIVED',
+      agentId,
+      messageId,
+      senderType,
+      senderId,
+      timestamp: Date.now(),
+    });
+  }
+
+  /**
+   * Log lock acquisition attempt (尝试获取锁)
+   */
+  logLockAttempt(agentId: string, success: boolean, reason?: string): void {
+    this.writeRoomLog({
+      event: 'LOCK_ATTEMPT',
+      agentId,
+      success,
+      reason,
+      timestamp: Date.now(),
+    });
+  }
+
+  /**
+   * Log processing decision (决策是否处理)
+   */
+  logProcessingDecision(agentId: string, decision: 'PROCESS' | 'SKIP' | 'SILENT', reason: string): void {
+    this.writeRoomLog({
+      event: 'PROCESSING_DECISION',
+      agentId,
+      decision,
+      reason,
+      timestamp: Date.now(),
+    });
+  }
+
+  /**
+   * Log agent speech (发言)
+   */
+  logAgentSpeech(agentId: string, messageId: string, contentLength: number, deltaCount: number): void {
+    this.writeRoomLog({
+      event: 'AGENT_SPEECH',
+      agentId,
+      messageId,
+      contentLength,
+      deltaCount,
+      timestamp: Date.now(),
+    });
+  }
+
+  /**
+   * Log agent silence (沉默)
+   */
+  logAgentSilence(agentId: string, reason: string): void {
+    this.writeRoomLog({
+      event: 'AGENT_SILENCE',
+      agentId,
+      reason,
+      timestamp: Date.now(),
+    });
+  }
+
+  /**
+   * Log lock release (释放锁)
+   */
+  logLockRelease(agentId: string): void {
+    this.writeRoomLog({
+      event: 'LOCK_RELEASE',
+      agentId,
+      timestamp: Date.now(),
+    });
+  }
+
+  /**
+   * Log heartbeat scheduling (下次心跳时间)
+   */
+  logHeartbeatScheduled(agentId: string, nextHeartbeatAt: number, cooldownMs: number): void {
+    this.writeRoomLog({
+      event: 'HEARTBEAT_SCHEDULED',
+      agentId,
+      nextHeartbeatAt,
+      nextHeartbeatAtFormatted: formatTimestamp(nextHeartbeatAt),
+      cooldownMs,
+      timestamp: Date.now(),
+    });
+  }
+
+  /**
+   * Log heartbeat tick (心跳触发)
+   */
+  logHeartbeatTick(agentId: string, hasPendingInputs: boolean, willProcess: boolean): void {
+    this.writeRoomLog({
+      event: 'HEARTBEAT_TICK',
+      agentId,
+      hasPendingInputs,
+      willProcess,
+      timestamp: Date.now(),
+    });
+  }
+
+  /**
+   * Log stream start/end
+   */
+  logStreamStart(agentId: string, messageId: string): void {
+    this.writeRoomLog({
+      event: 'STREAM_START',
+      agentId,
+      messageId,
+      timestamp: Date.now(),
+    });
+  }
+
+  logStreamComplete(agentId: string, messageId: string, contentLength: number): void {
+    this.writeRoomLog({
+      event: 'STREAM_COMPLETE',
+      agentId,
+      messageId,
+      contentLength,
+      timestamp: Date.now(),
+    });
+  }
+
+  /**
+   * Write to room log file (JSONL format)
+   */
+  private writeRoomLog(entry: Record<string, unknown>): void {
+    try {
+      const line = JSON.stringify({
+        ...entry,
+        roomId: this.roomId,
+        timestampFormatted: formatTimestamp(entry.timestamp as number),
+      }) + '\n';
+      appendFileSync(this.roomLogPath, line, 'utf-8');
+    } catch (error) {
+      this.logger.error('Failed to write room log:', error);
+    }
   }
 }

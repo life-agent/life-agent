@@ -108,9 +108,7 @@ import type { Logger } from './types.js';
 
 /**
  * Agent interface for Room interaction
- * Agent only needs to implement these methods
- * Note: Agent now directly calls Room methods (startMessageStream, broadcastDelta, completeMessageStream)
- * instead of using a speak callback
+ * Agent now implements passive methods called by Room scheduler
  */
 export interface RoomAgent {
   /** Agent ID */
@@ -123,4 +121,8 @@ export interface RoomAgent {
   pauseSession: (sessionId: string) => void;
   /** Resume a session in this room */
   resumeSession: (sessionId: string) => void;
+  /** Get count of pending messages waiting to be processed */
+  getPendingMessageCount: (sessionId: string) => number;
+  /** Process session messages (called by Room scheduler) */
+  processSession: (sessionId: string) => Promise<void>;
 }

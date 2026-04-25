@@ -22,6 +22,12 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
   const streamingMessageIdRef = useRef<string | null>(null)
 
   const handleMessage = useCallback((roomMessage: RoomMessage) => {
+    // Verify message belongs to this room
+    if (roomMessage.roomId !== room.id) {
+      console.log(`[RoomContainer] Ignoring message from different room: ${roomMessage.roomId} vs ${room.id}`)
+      return
+    }
+
     console.log('[RoomContainer] Received message:', roomMessage)
 
     // Reset streaming state when a complete agent message arrives
@@ -50,7 +56,7 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
       }
       return [...prev, newMessage]
     })
-  }, [onMessagesChange])
+  }, [onMessagesChange, room.id])
 
   const handleDelta = useCallback((messageId: string, delta: ContentDeltaEvent) => {
     const text = delta.delta

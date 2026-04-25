@@ -29,6 +29,7 @@ export class Session {
   fileRegistry: Map<string, string> = new Map();
   private lastSavedIndex: number = -1; // Track which messages have been saved
   groupChatContext?: { participants: RoomParticipant[]; myName: string; roomId?: string };
+  private paused: boolean = false; // Session pause state
 
   constructor(options: SessionOptions) {
     this.id = options.id;
@@ -252,5 +253,20 @@ export class Session {
   registerFile(fileId: string, filePath: string): void {
     this.fileRegistry.set(fileId, filePath);
     this.metadata.fileRegistry = Object.fromEntries(this.fileRegistry);
+  }
+
+  /**
+   * Set session pause state
+   */
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+    this.logger.debug(`Session ${this.id} ${paused ? 'paused' : 'resumed'}`);
+  }
+
+  /**
+   * Check if session is paused
+   */
+  isPaused(): boolean {
+    return this.paused;
   }
 }

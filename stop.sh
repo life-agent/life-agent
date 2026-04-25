@@ -37,12 +37,12 @@ if [ -n "$PIDS" ]; then
 fi
 
 # Wait for port to be released (max 5 seconds)
-for i in {1..5}; do
+for i in {1..10}; do
     if ! lsof -i :${PORT} >/dev/null 2>&1; then
         echo "✅ Server stopped successfully"
         exit 0
     fi
-    sleep 1
+    sleep 2
 done
 
 # Check if original PIDs are gone (might be a new server started)
