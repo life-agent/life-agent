@@ -339,11 +339,10 @@ export class Room {
    * Generic room event logging
    */
   private logRoomEvent(event: string, data: Record<string, unknown>): void {
-    this.writeRoomLog({
-      event,
-      ...data,
-      timestamp: Date.now(),
-    });
+    const dataStr = Object.entries(data)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(', ');
+    this.writeRoomLog('INFO', `Event: ${event} | ${dataStr}`);
   }
 
   /**
@@ -609,6 +608,9 @@ export class Room {
       }
     }
 
+    // Restart heartbeat scheduling
+    this.startHeartbeat();
+
     this.logger.info(`Room '${this.roomId}' resumed`);
   }
 
@@ -792,138 +794,101 @@ export class Room {
    * Log agent message reception (感知消息)
    */
   logAgentMessageReceived(agentId: string, messageId: string, senderType: string, senderId: string): void {
-    this.writeRoomLog({
-      event: 'AGENT_MESSAGE_RECEIVED',
-      agentId,
-      messageId,
-      senderType,
-      senderId,
-      timestamp: Date.now(),
-    });
+    const agent = this.agents.get(agentId);
+    const agentName = agent?.name || agentId;
+    this.writeRoomLog('INFO', `Agent [${agentName}] received message [${messageId}] from ${senderType} [${senderId}]`);
   }
 
   /**
    * Log lock acquisition attempt (尝试获取锁)
    */
   logLockAttempt(agentId: string, success: boolean, reason?: string): void {
-    this.writeRoomLog({
-      event: 'LOCK_ATTEMPT',
-      agentId,
-      success,
-      reason,
-      timestamp: Date.now(),
-    });
+    const agent = this.agents.get(agentId);
+    const agentName = agent?.name || agentId;
+    const status = success ? 'SUCCESS' : 'FAILED';
+    const detail = reason ? ` - ${reason}` : '';
+    this.writeRoomLog('INFO', `Lock acquisition [${status}] by Agent [${agentName}]${detail}`);
   }
 
   /**
    * Log processing decision (决策是否处理)
    */
   logProcessingDecision(agentId: string, decision: 'PROCESS' | 'SKIP' | 'SILENT', reason: string): void {
-    this.writeRoomLog({
-      event: 'PROCESSING_DECISION',
-      agentId,
-      decision,
-      reason,
-      timestamp: Date.now(),
-    });
+    const agent = this.agents.get(agentId);
+    const agentName = agent?.name || agentId;
+    this.writeRoomLog('INFO', `Agent [${agentName}] decision: ${decision} - ${reason}`);
   }
 
   /**
    * Log agent speech (发言)
    */
   logAgentSpeech(agentId: string, messageId: string, contentLength: number, deltaCount: number): void {
-    this.writeRoomLog({
-      event: 'AGENT_SPEECH',
-      agentId,
-      messageId,
-      contentLength,
-      deltaCount,
-      timestamp: Date.now(),
-    });
+    const agent = this.agents.get(agentId);
+    const agentName = agent?.name || agentId;
+    this.writeRoomLog('INFO', `Agent [${agentName}] SPOKE: message [${messageId}], length ${contentLength} chars, ${deltaCount} deltas`);
   }
 
   /**
    * Log agent silence (沉默)
    */
   logAgentSilence(agentId: string, reason: string): void {
-    this.writeRoomLog({
-      event: 'AGENT_SILENCE',
-      agentId,
-      reason,
-      timestamp: Date.now(),
-    });
+    const agent = this.agents.get(agentId);
+    const agentName = agent?.name || agentId;
+    this.writeRoomLog('INFO', `Agent [${agentName}] SILENT: ${reason}`);
   }
 
   /**
    * Log lock release (释放锁)
    */
   logLockRelease(agentId: string): void {
-    this.writeRoomLog({
-      event: 'LOCK_RELEASE',
-      agentId,
-      timestamp: Date.now(),
-    });
+    const agent = this.agents.get(agentId);
+    const agentName = agent?.name || agentId;
+    this.writeRoomLog('INFO', `Lock released by Agent [${agentName}]`);
   }
 
   /**
    * Log heartbeat scheduling (下次心跳时间)
    */
   logHeartbeatScheduled(agentId: string, nextHeartbeatAt: number, cooldownMs: number): void {
-    this.writeRoomLog({
-      event: 'HEARTBEAT_SCHEDULED',
-      agentId,
-      nextHeartbeatAt,
-      nextHeartbeatAtFormatted: formatTimestamp(nextHeartbeatAt),
-      cooldownMs,
-      timestamp: Date.now(),
-    });
+    const agent = this.agents.get(agentId);
+    const agentName = agent?.name || agentId;
+    const nextTime = formatTimestamp(nextHeartbeatAt);
+    this.writeRoomLog('DEBUG', `Agent [${agentName}] next heartbeat scheduled at ${nextTime} (cooldown ${cooldownMs}ms)`);
   }
 
   /**
    * Log heartbeat tick (心跳触发)
    */
   logHeartbeatTick(agentId: string, hasPendingInputs: boolean, willProcess: boolean): void {
-    this.writeRoomLog({
-      event: 'HEARTBEAT_TICK',
-      agentId,
-      hasPendingInputs,
-      willProcess,
-      timestamp: Date.now(),
-    });
+    const agent = this.agents.get(agentId);
+    const agentName = agent?.name || agentId;
+    const pendingInfo = hasPendingInputs ? 'has pending inputs' : 'no pending inputs';
+    const action = willProcess ? 'will process' : 'will skip';
+    this.writeRoomLog('DEBUG', `Agent [${agentName}] heartbeat tick: ${pendingInfo}, ${action}`);
   }
 
   /**
    * Log stream start/end
    */
   logStreamStart(agentId: string, messageId: string): void {
-    this.writeRoomLog({
-      event: 'STREAM_START',
-      agentId,
-      messageId,
-      timestamp: Date.now(),
-    });
+    const agent = this.agents.get(agentId);
+    const agentName = agent?.name || agentId;
+    this.writeRoomLog('INFO', `Agent [${agentName}] started streaming message [${messageId}]`);
   }
 
   logStreamComplete(agentId: string, messageId: string, contentLength: number): void {
-    this.writeRoomLog({
-      event: 'STREAM_COMPLETE',
-      agentId,
-      messageId,
-      contentLength,
-      timestamp: Date.now(),
-    });
+    const agent = this.agents.get(agentId);
+    const agentName = agent?.name || agentId;
+    this.writeRoomLog('INFO', `Agent [${agentName}] completed streaming message [${messageId}] (${contentLength} chars)`);
   }
 
   /**
-   * Write to room log file (JSONL format)
+   * Write to room log file (human-readable format)
    */
-  private writeRoomLog(entry: Record<string, unknown>): void {
+  private writeRoomLog(level: 'INFO' | 'WARN' | 'ERROR' | 'DEBUG', message: string): void {
     try {
-      const line = JSON.stringify({
-        ...entry,
-        roomId: this.roomId,
-        timestampFormatted: formatTimestamp(entry.timestamp as number),
-      }) + '\n';
+      const timestamp = formatTimestamp(Date.now());
+      const line = `[${timestamp}] [${level}] ${message}\n`;
       appendFileSync(this.roomLogPath, line, 'utf-8');
     } catch (error) {
       this.logger.error('Failed to write room log:', error);

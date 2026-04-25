@@ -85,7 +85,8 @@ export class Session {
    */
   async *stream(
     userInput: string,
-    agentDataDir: string
+    agentDataDir: string,
+    chatContext?: string
   ): AsyncGenerator<SSEEvent, void, unknown> {
     this.logger.info(`Processing input: ${userInput.slice(0, 50)}...`);
 
@@ -106,7 +107,8 @@ export class Session {
         agentDataDir,
         streamEvent,
         () => this.resetSaveIndex(), // Callback when compaction happens
-        this.groupChatContext // Pass group chat context
+        this.groupChatContext, // Pass group chat context
+        chatContext // Pass chat context for group chat messages
       )) {
         yield event;
         eventCount++;

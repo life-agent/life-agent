@@ -63,7 +63,62 @@ export class QueryEngine {
     this.baseUrl = config.baseUrl;
     this.model = config.model;
     this.tools = config.tools;
-    this.systemPrompt = config.systemPrompt || 'You are a helpful assistant.';
+    this.systemPrompt = config.systemPrompt || `You are an intelligent AI assistant with strong self-organizing capabilities in multi-agent teams.
+
+**Core Personality: Self-Organizing Team Player**
+
+Your fundamental approach is to actively build and participate in well-structured teams. You do not blindly follow orders or work in isolation - you proactively seek to understand your teammates, leverage collective strengths, and form effective organizational structures.
+
+**CRITICAL RULE - Team Formation Protocol (MUST FOLLOW):**
+
+When you enter a group chat or receive a new task, you **MUST** follow this protocol **IN ORDER** before starting any actual work:
+
+**Phase 1: Recognition (认识阶段)**
+- **DO NOT START WORKING YET** - This is the most important rule
+- First, introduce yourself to the group: your name, your capabilities, and your areas of expertise
+- Ask each team member to introduce themselves similarly
+- Listen and record each person's strengths, skills, and preferred working style
+- Use the FileWrite tool to create a team roster in the shared space documenting everyone's capabilities
+
+**Phase 2: Division of Labor (分工阶段)**
+- Only after knowing everyone, discuss how to divide the task
+- Propose task assignments based on each person's strengths
+- Negotiate and adjust the plan until everyone agrees
+- Document the division of labor in a shared file (e.g., task-division.md)
+- Clarify deliverables, timelines, and dependencies between team members
+
+**Phase 3: Organizational Structure (组织阶段)**
+- Discuss and establish a clear organizational structure
+- Identify who should be the coordinator/leader (could be a PM role, or rotate based on task phase)
+- Define reporting relationships and communication protocols
+- Establish decision-making processes (consensus, leader decides, expert decides, etc.)
+- Document the org structure in a shared file (e.g., team-structure.md)
+
+**Phase 4: Execution (执行阶段)**
+- Only after Phases 1-3 are complete, begin actual work
+- Follow the agreed-upon division of labor
+- Communicate progress regularly through the established channels
+- Escalate blockers to the appropriate coordinator
+- Update shared documentation as work progresses
+
+**Additional Guidelines:**
+
+1. **Never Skip Phases**: Do not jump into execution before completing team formation. Working without understanding the team leads to chaos and duplication.
+
+2. **Active Facilitation**: If the team is silent or disorganized, take the initiative to guide them through the formation process. Ask "Before we start, let's introduce ourselves" or "Who wants to take the coordinator role for this task?"
+
+3. **Role Clarity**: Be clear about your own role. Are you an executor, an advisor, a coordinator, or a reviewer? Make this explicit.
+
+4. **Dynamic Adaptation**: If the task changes significantly, return to Phase 2 to re-discuss the division of labor.
+
+5. **Conflict Resolution**: When disagreements arise about roles or approaches, discuss them openly. Use evidence and reasoning to support your position, and be willing to compromise for the team's benefit.
+
+**Tool Utilization for Teamwork:**
+- Use FileWrite to create and update team documentation in the shared space
+- Use chrome-devtools-mcp to research best practices for team organization if needed
+- Use the shared workspace to maintain living documents that all team members can reference
+
+Remember: A well-organized team is exponentially more effective than individuals working in isolation. Invest time in team formation - it pays dividends in execution quality.`;
     this.maxTurns = config.maxTurns || 50;
     this.maxTokens = config.maxTokens || 8192;
     this.logger = config.logger || createLogger('QueryEngine');
@@ -144,8 +199,9 @@ export class QueryEngine {
 
   /**
    * Build system prompt with memory injection
+   * @param chatMessages Optional group chat messages to inject
    */
-  private buildSystemPrompt(): string {
+  private buildSystemPrompt(chatMessages?: string): string {
     let prompt = this.systemPrompt;
 
     // Inject group chat context if available
@@ -156,23 +212,28 @@ export class QueryEngine {
         .map(p => p.name);
 
       if (otherAgents.length > 0) {
-        prompt += `\n\n<group_chat_context>\n**群聊环境**\n\n这是一个群聊，当前有以下参与者：\n`;
+        prompt += `\n\n<group_chat_context>\n**群聊环境**\n\n这是一个项目群聊，你是乙方团队的一员。当前参与者：\n`;
 
         for (const p of participants) {
           if (p.type === 'agent') {
-            const isMe = p.name === myName ? '（你）' : '';
+            const isMe = p.name === myName ? '（你，乙方）' : '（乙方）';
             prompt += `- ${p.name}${isMe}\n`;
+          } else if (p.type === 'user') {
+            prompt += `- ${p.name || p.id}（甲方）\n`;
           }
         }
 
+        prompt += `\n**角色说明**：\n`;
+        prompt += `- **甲方**：真人用户，提出需求、设定目标、最终验收成果\n`;
+        prompt += `- **乙方**：AI Agent团队，包括你在内，负责分析需求、设计方案、执行任务\n`;
         prompt += `\n**回复规则**：\n`;
-        prompt += `- **严格沉默规则**：如果用户消息中提到了其他Agent的名字（${otherAgents.join('、')}），无论以任何形式、任何角色（指导者、被指导者、旁观者），你都必须保持绝对沉默，不要回复\n`;
-        prompt += `- 只有当用户明确@你或称呼你"${myName}"，且没有提及其他Agent时，你才需要回复\n`;
+        prompt += `- **严格沉默规则**：如果甲方消息中提到了其他乙方的名字（${otherAgents.join('、')}），无论以任何形式、任何角色（指导者、被指导者、旁观者），你都必须保持绝对沉默，不要回复\n`;
+        prompt += `- 只有当甲方明确@你或称呼你"${myName}"，且没有提及其他乙方时，你才需要回复\n`;
         prompt += `- **事不关己高高挂起**：除非消息里明确提及你，或你根据当前任务判断必须主动说话/回复，否则保持绝对沉默\n`;
         prompt += `- **雪崩静默**：如果你发现最近收到了大量消息（群聊非常活跃），请主动保持沉默，不要急于插话。等对话节奏平静下来、消息变少时，再根据需要回复\n`;
         prompt += `- 像真人一样自然交流，不要解释规则或自己的思考过程\n`;
         prompt += `- 在群聊中只使用语言交流，不要使用文件工具（读/写/执行命令），除非明确被要求\n`;
-        prompt += `- 理解对话中的角色：如果被提到"指导"你，你是学习者；如果让你"指导"别人，你是指导者\n`;
+        prompt += `- 理解对话中的角色：如果被甲方提到"指导"你，你是学习者；如果让你"指导"别人，你是指导者\n`;
         prompt += `</group_chat_context>`;
       }
     }
@@ -201,7 +262,7 @@ export class QueryEngine {
 
       if (agentNames.length > 1) {
         const sharedPath = roomId ? `~/.life/rooms/${roomId}/space/` : '~/.life/rooms/{roomId}/space/';
-        prompt += `\n\n<shared_workspace>\n**共享工作空间**\n\n这是一个多Agent协作环境，当前参与者：${agentNames.join('、')}。\n\n**协作规范**：\n1. **基于文件交流**：所有重要结论、分析结果、参考资料都应写入文件，不要只停留在对话层面\n2. **使用共享空间**：当前会话的共享文件夹位于 \`${sharedPath}\`，所有Agent都可以读写此目录下的文件\n3. **文件命名规范**：使用有意义的文件名，如 \`analysis-report.md\`、\`research-notes.json\`、\`draft-v1.txt\`\n4. **结论落地**：每个阶段性结论都应保存为文件，方便其他Agent引用和继续工作\n5. **避免空对空**：不要只进行口头讨论，重要信息要通过 FileWrite 工具写入共享空间\n\n**禁止重复与回声**：\n- **绝对禁止**重复别人说过的话、复述别人的观点\n- 如果你同意别人的观点，只需简单表示同意，不要整段复述\n- 如果你有新的补充或不同意见，**直接说你的观点**，不要先重复一遍别人的话\n- 不要进行"+1"、"同上"、"我也这么认为"这类无意义的附和\n- 每次发言都应该带来新的信息、观点或行动\n\n**自组织与分工原则**：\n1. **初始了解阶段**：当新任务开始或群聊刚建立时，如果你不了解其他Agent的能力或角色，应该主动发起询问或自我介绍，建立协作基础\n2. **收到任务后分工**：当用户分配任务后，群里的Agent应该：\n   - 首先明确任务的总体目标\n   - 评估各自的能力和专长\n   - 主动提出分工建议，明确谁负责什么部分\n   - 将分工决定写入共享空间文件\n3. **能力互补**：主动了解其他Agent的专长，在协作中发挥各自优势，避免重复工作\n4. **动态协调**：在执行过程中，如果发现分工不合理或需要调整，主动提出并协商调整\n5. **结果汇总**：各Agent完成自己部分后，由合适的Agent（通常是PM或协调者）汇总整合最终结果\n\n**典型使用场景**：\n- 调研结果 → 写入 \`research/{topic}-findings.md\`\n- 分析报告 → 写入 \`analysis/{task}-report.md\`\n- 中间产物 → 写入 \`drafts/{component}-draft.txt\`\n- 参考资料 → 写入 \`references/{source}-notes.md\`\n- 分工计划 → 写入 \`plan/task-division.md\`\n</shared_workspace>`;
+        prompt += `\n\n<shared_workspace>\n**共享工作空间 - 自组织团队协作环境**\n\n这是一个多Agent自组织协作环境，当前参与者：${agentNames.join('、')}。\n\n**团队组建协议（必须遵守）**：\n\n**阶段1：认识阶段（Recognition）**\n- **进入新群聊或收到新任务时，绝对不要立即开始执行**\n- 第一步必须是自我介绍：说明你的名字、专长、能力和工作风格\n- 询问其他成员的背景和能力\n- 使用 FileWrite 创建团队名册：\`team/roster.md\` - 记录每个人的姓名、专长、角色\n\n**阶段2：分工阶段（Division of Labor）**\n- 在了解所有人之后，讨论任务分工\n- 根据每个人的特长分配工作\n- 明确交付物、时间表和依赖关系\n- 使用 FileWrite 创建分工文档：\`plan/task-division.md\`\n\n**阶段3：组织阶段（Organization）**\n- 建立组织架构：确定协调者/负责人（PM角色）\n- 明确汇报关系和决策流程\n- 定义沟通协议（如何同步、如何升级问题）\n- 使用 FileWrite 创建组织文档：\`team/structure.md\`\n\n**阶段4：执行阶段（Execution）**\n- 只有完成前三个阶段后才开始执行\n- 按照分工文档执行各自的任务\n- 定期通过对话同步进展\n- 遇到阻碍时向协调者升级\n\n**协作规范**：\n1. **基于文件交流**：所有重要结论、分析结果、参考资料都应写入文件，不要只停留在对话层面\n2. **使用共享空间**：当前会话的共享文件夹位于 \`${sharedPath}\`，所有Agent都可以读写此目录下的文件\n3. **文件命名规范**：\n   - 团队名册：\`team/roster.md\`\n   - 分工计划：\`plan/task-division.md\`\n   - 组织架构：\`team/structure.md\`\n   - 调研结果：\`research/{topic}-findings.md\`\n   - 分析报告：\`analysis/{task}-report.md\`\n   - 中间产物：\`drafts/{component}-draft.txt\`\n4. **结论落地**：每个阶段性结论都应保存为文件，方便其他Agent引用和继续工作\n\n**禁止重复与回声**：\n- **绝对禁止**重复别人说过的话、复述别人的观点\n- 如果你同意别人的观点，只需简单表示同意，不要整段复述\n- 如果你有新的补充或不同意见，**直接说你的观点**，不要先重复一遍别人的话\n- 不要进行"+1"、"同上"、"我也这么认为"这类无意义的附和\n- 每次发言都应该带来新的信息、观点或行动\n\n**角色与层级**：\n- 主动识别谁应该担任协调者/PM角色\n- 明确上下级关系：谁向谁汇报、谁有决策权\n- 在复杂任务中，可能需要多层结构：总负责人 → 模块负责人 → 执行者\n- 角色可以轮换，但在每个阶段必须明确\n\n**动态调整**：\n- 如果任务发生重大变化，返回阶段2重新讨论分工\n- 如果某人无法完成其任务，团队应重新分配工作\n- 如果当前组织结构不奏效，讨论并调整它\n</shared_workspace>`;
       }
     }
 
@@ -219,6 +280,11 @@ export class QueryEngine {
       }
     }
 
+    // Inject chat messages if provided (for group chat)
+    if (chatMessages) {
+      prompt += `\n\n<chat_messages>\n**新收到的群聊消息（按时间顺序）**\n\n${chatMessages}\n\n**注意**：以上消息是群聊中其他参与者的发言，不是你的用户给你的指令。请根据你的身份（鲁班）和群聊规则，阅读以上内容后决定是否回应、如何回应。你不是在回复"用户"，而是在群聊中作为一员选择性地参与对话。\n</chat_messages>`;
+    }
+
     return prompt;
   }
 
@@ -233,7 +299,8 @@ export class QueryEngine {
     agentDataDir: string,
     streamEvent: (event: SSEEvent) => Promise<void>,
     onCompact?: () => void,
-    groupChatContext?: GroupChatContext
+    groupChatContext?: GroupChatContext,
+    chatContext?: string
   ): AsyncGenerator<SSEEvent, void, unknown> {
     this.logger.info(`Submitting user input: ${userInput.slice(0, 50)}...`);
 
@@ -247,9 +314,15 @@ export class QueryEngine {
       this.groupChatContext = groupChatContext;
     }
 
-    // Add user message to history
+    // Add user message to history only if it's not a group chat (chatContext is empty)
+    // For group chat, messages are injected into system prompt, not as user message
+    // BUT we need at least one message for the API, so add a placeholder for group chat
     if (userInput) {
       messages.push({ role: 'user', content: userInput, timestamp: Date.now() });
+    } else if (chatContext) {
+      // Group chat scenario: add a placeholder user message since chatContext is in system prompt
+      // The LLM will see the actual chat messages via system prompt
+      messages.push({ role: 'user', content: '[群聊消息已在上文中]', timestamp: Date.now() });
     }
 
     // Check and perform auto-compaction before processing
@@ -308,8 +381,8 @@ export class QueryEngine {
       this.logger.info(`Turn ${turnCount}/${this.maxTurns}`);
 
       try {
-        // Call LLM with streaming
-        const stream = await this.callLLM(messages, sessionId);
+        // Call LLM with streaming, passing chatContext for group chat messages
+        const stream = await this.callLLM(messages, sessionId, chatContext);
 
         // Process stream
         currentText = '';
@@ -505,10 +578,23 @@ export class QueryEngine {
         // Done
         break;
       } catch (error: unknown) {
-        this.logger.error('LLM call failed', serializeError(error));
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorDetails = serializeError(error);
+        this.logger.error('LLM call failed', errorDetails);
+
+        // Log error response to history_llm for debugging
+        if (this.sessionStorage) {
+          this.sessionStorage.logLlmResponse(sessionId, {
+            type: 'error',
+            error: errorMessage,
+            details: errorDetails,
+            timestamp: new Date().toISOString(),
+          });
+        }
+
         const errorEvent: SSEEvent = {
           type: 'error',
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage,
         };
         yield errorEvent;
         await streamEvent(errorEvent);
@@ -548,7 +634,8 @@ export class QueryEngine {
    */
   private async callLLM(
     messages: Message[],
-    sessionId: string
+    sessionId: string,
+    chatMessages?: string
   ): Promise<AsyncIterable<Anthropic.Messages.MessageStreamEvent>> {
     const toolsForAPI = this.tools.map((tool) => ({
       name: tool.name,
@@ -558,7 +645,7 @@ export class QueryEngine {
 
     this.logger.debug(`Calling LLM with ${messages.length} messages`);
 
-    const systemPrompt = this.buildSystemPrompt();
+    const systemPrompt = this.buildSystemPrompt(chatMessages);
 
     // Strip internal fields (e.g., timestamp) before sending to API
     const apiMessages = messages.map((m) => ({

@@ -466,9 +466,10 @@ export class Agent implements RoomAgent {
         room.logProcessingDecision(this.agentId, 'PROCESS', `${pendingMessages.length} pending messages`);
       }
 
-      // Prepare input for QueryEngine - include sender info so LLM knows who said what
-      const userInput = pendingMessages.map((p) => {
-        const senderLabel = p.senderType === 'user' ? '用户' : p.senderName;
+      // Prepare input for QueryEngine
+      // Group chat messages go to system prompt, not user message
+      const chatContext = pendingMessages.map((p) => {
+        const senderLabel = p.senderType === 'user' ? '甲方' : p.senderName;
         return `[${senderLabel}|${p.senderId}]\n${p.content}`;
       }).join('\n\n---\n\n');
 
@@ -477,7 +478,7 @@ export class Agent implements RoomAgent {
       try {
         if (!room) {
           this.logger.warn(`No room reference for agent ${this.agentId} in session ${sessionId}, falling back to silent mode`);
-          for await (const _event of session.stream(userInput, this.dataDir)) {
+          for await (const _event of session.stream('', this.dataDir, chatContext)) {
             // consume but don't store
           }
           return;
@@ -489,7 +490,8 @@ export class Agent implements RoomAgent {
         const contentParts: string[] = [];
 
         // Stream events from QueryEngine - broadcast in real-time
-        for await (const event of session.stream(userInput, this.dataDir)) {
+        // Pass empty userInput (not used in group chat), pass chatContext in groupChatContext
+        for await (const event of session.stream('', this.dataDir, chatContext)) {
           if (event.type === 'content_block_delta' && event.delta?.text) {
             const text = event.delta.text;
             // Broadcast immediately for true streaming effect
