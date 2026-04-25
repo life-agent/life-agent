@@ -165,12 +165,30 @@ function App() {
     [userId]
   )
 
-  const switchRoom = useCallback((roomId: string) => {
+  const switchRoom = useCallback(async (roomId: string) => {
     setActiveRoomId(roomId)
     // Clear unread count when switching to room
     setRooms((prev) =>
       prev.map((r) => (r.id === roomId ? { ...r, unreadCount: 0 } : r))
     )
+    // Reload messages for this room
+    try {
+      const msgResponse = await fetch(buildRootUrl(`/api/rooms/${roomId}/messages`))
+      if (msgResponse.ok) {
+        const msgData = await msgResponse.json()
+        const messages: Message[] = (msgData.messages || []).map((msg: any) => ({
+          id: msg.id,
+          role: msg.senderType === 'user' ? 'user' : 'assistant',
+          senderId: msg.senderId,
+          senderName: msg.senderName,
+          content: msg.content,
+          timestamp: msg.createdAt,
+        }))
+        setRoomMessages((prev) => ({ ...prev, [roomId]: messages }))
+      }
+    } catch (e) {
+      console.error(`Failed to reload messages for room ${roomId}:`, e)
+    }
   }, [])
 
   const updateRoomMessages = useCallback(
