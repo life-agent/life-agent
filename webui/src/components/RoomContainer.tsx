@@ -19,6 +19,7 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
   const [streamingContent, setStreamingContent] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
   const [currentTool, setCurrentTool] = useState<ToolUse | null>(null)
+  const [streamingSenderName, setStreamingSenderName] = useState<string>('')
   const streamingMessageIdRef = useRef<string | null>(null)
 
   const handleMessage = useCallback((roomMessage: RoomMessage) => {
@@ -34,6 +35,7 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
     if (roomMessage.senderType === 'agent') {
       setStreamingContent('')
       setIsStreaming(false)
+      setStreamingSenderName('')
       setCurrentTool(null)
       streamingMessageIdRef.current = null
     }
@@ -66,6 +68,7 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
     if (streamingMessageIdRef.current !== messageId) {
       streamingMessageIdRef.current = messageId
       setStreamingContent(text)
+      setStreamingSenderName(delta.senderName || '')
       setIsStreaming(true)
     } else {
       setStreamingContent((prev) => prev + text)
@@ -145,6 +148,7 @@ export function RoomContainer({ room, messages, onMessagesChange, userId }: Room
         <MessageList
           messages={messages}
           streamingContent={streamingContent}
+          streamingSenderName={streamingSenderName}
           isStreaming={isStreaming}
           currentTool={currentTool}
         />

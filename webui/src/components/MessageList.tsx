@@ -6,11 +6,12 @@ import { MessageItem } from './MessageItem'
 interface MessageListProps {
   messages: Message[]
   streamingContent: string
+  streamingSenderName?: string
   isStreaming: boolean
   currentTool: ToolUse | null
 }
 
-export function MessageList({ messages, streamingContent, isStreaming, currentTool }: MessageListProps) {
+export function MessageList({ messages, streamingContent, streamingSenderName, isStreaming, currentTool }: MessageListProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const [isAtBottom, setIsAtBottom] = useState(true)
   const [isLoadingHistory, setIsLoadingHistory] = useState(false)
@@ -117,6 +118,7 @@ export function MessageList({ messages, streamingContent, isStreaming, currentTo
               id: 'streaming',
               role: 'assistant',
               content: streamingContent,
+              senderName: streamingSenderName,
               isStreaming: true,
             }}
             currentTool={currentTool}
