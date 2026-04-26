@@ -1,3 +1,52 @@
+# Dependencies
 node_modules
-.life
+.pnpm-store
+
+# Build outputs
 dist
+build
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Testing
+coverage
+.nyc_output
+
+# Data directories (user-specific)
+.life
+*.jsonl
+
+# Temporary files
+tmp
+temp
+*.tmp
+
+# Claude-specific
+.claude
+.here-claude
+
+# Misc
+*.pid
+*.seed
+*.pid.lock
