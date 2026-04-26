@@ -1,0 +1,228 @@
+syntax = "proto3";
+
+package multiagent.protocol;
+
+option go_package = "github.com/multiagent/protocol";
+
+// 多智能体通信协议 v0.1
+// 核心设计原则：
+// 1. 极简路由 - 消息必须能快速到达目标Agent
+// 2. 上下文传递 - 会话状态无损流转
+// 3. 幂等处理 - 支持重试不重复执行
+// 4. 可观测 - 全链路追踪
+
+// ==================== 基础类型 ====================
+
+// Agent唯一标识
+message AgentID {
+  string name = 1;        // 角色名：pm/architect/dev/ceo
+  string instance = 2;    // 实例ID，支持同角色多实例
+  string version = 3;     // Agent版本，便于兼容性处理
+}
+
+// 会话上下文
+message SessionContext {
+  string session_id = 1;           // 全局会话ID
+  string parent_message_id = 2;    // 父消息ID，形成消息链
+  int32 depth = 3;                 // 消息层级，防止无限递归
+  map<string, string> metadata = 4; // 扩展元数据
+  int64 timestamp = 5;             // Unix时间戳（毫秒）
+  string trace_id = 6;             // 分布式追踪ID
+}
+
+// ==================== 消息类型 ====================
+
+enum MessageType {
+  // 基础通信
+  DIRECT = 0;           // 点对点消息
+  BROADCAST = 1;        // 广播（所有Agent接收）
+  MULTICAST = 2;        // 组播（指定角色组）
+  
+  // 任务协作
+  TASK_ASSIGN = 10;     // 任务派发
+  TASK_ACCEPT = 11;     // 任务接受
+  TASK_REJECT = 12;     // 任务拒绝（带原因）
+  TASK_COMPLETE = 13;   // 任务完成
+  TASK_QUERY = 14;      // 任务状态查询
+  
+  // 状态同步
+  HEARTBEAT = 20;       // 心跳
+  STATUS_UPDATE = 21;   // 状态变更
+  CAPABILITY_AD = 22;   // 能力广播（我能做什么）
+  
+  // 协调控制
+  COORDINATE = 30;      // 协调请求
+  VOTE_REQUEST = 31;    // 投票请求
+  VOTE_RESPONSE = 32;   // 投票响应
+  DECISION = 33;        // 最终决策
+}
+
+// 消息优先级
+enum Priority {
+  CRITICAL = 0;   // 关键：系统级、阻塞流程
+  HIGH = 1;       // 高：任务截止相关
+  NORMAL = 2;     // 普通：默认
+  LOW = 3;        // 低：日志、统计
+}
+
+// ==================== 消息结构 ====================
+
+// 统一消息信封
+message Message {
+  // 基础标识
+  string message_id = 1;      // 全局唯一消息ID（UUID）
+  MessageType type = 2;
+  Priority priority = 3;
+  
+  // 路由信息
+  AgentID from = 4;
+  AgentID to = 5;             // 单播时必填
+  repeated string target_roles = 6; // 组播时：目标角色列表
+  
+  // 上下文
+  SessionContext context = 7;
+  
+  // 载荷（根据type具体化）
+  oneof payload {
+    DirectMessage direct = 10;
+    TaskMessage task = 11;
+    StatusMessage status = 12;
+    CoordinationMessage coordination = 13;
+    bytes raw = 99;           // 扩展用：原始二进制
+  }
+  
+  // 签名（可选，用于消息认证）
+  bytes signature = 20;
+}
+
+// 点对点消息
+message DirectMessage {
+  string topic = 1;           // 消息主题，用于过滤
+  string content = 2;         // 消息内容（JSON或纯文本）
+  string content_type = 3;    // application/json, text/plain等
+  bool require_ack = 4;       // 是否需要确认
+  int32 ttl = 5;              // 存活时间（秒）
+}
+
+// 任务消息
+message TaskMessage {
+  string task_id = 1;         // 任务唯一ID
+  string title = 2;           // 任务标题
+  string description = 3;     // 详细描述
+  
+  // 任务元数据
+  TaskType task_type = 4;
+  repeated string dependencies = 5;  // 依赖任务ID
+  map<string, string> inputs = 6;    // 输入参数
+  
+  // 时间约束
+  int64 deadline = 7;         // 截止时间戳
+  int32 estimated_duration = 8; // 预估耗时（分钟）
+  
+  // 状态（用于COMPLETE/QUERY）
+  TaskStatus status = 9;
+  string result_summary = 10; // 结果摘要
+  map<string, string> outputs = 11; // 输出结果
+  
+  // 拒绝原因（用于REJECT）
+  string reject_reason = 12;
+}
+
+enum TaskType {
+  ANALYSIS = 0;       // 分析类
+  DESIGN = 1;         // 设计类
+  IMPLEMENTATION = 2; // 实现类
+  REVIEW = 3;         // 审查类
+  COORDINATION = 4;   // 协调类
+}
+
+enum TaskStatus {
+  PENDING = 0;
+  IN_PROGRESS = 1;
+  BLOCKED = 2;
+  COMPLETED = 3;
+  FAILED = 4;
+  CANCELLED = 5;
+}
+
+// 状态消息
+message StatusMessage {
+  AgentStatus agent_status = 1;
+  float load = 2;             // 负载 0.0-1.0
+  int32 pending_tasks = 3;    // 待处理任务数
+  string status_detail = 4;   // 状态详情（JSON）
+}
+
+enum AgentStatus {
+  IDLE = 0;           // 空闲
+  BUSY = 1;           // 忙碌
+  DEGRADED = 2;       // 降级（性能受限）
+  OFFLINE = 3;        // 离线
+}
+
+// 协调消息（用于分布式决策）
+message CoordinationMessage {
+  string coordination_id = 1;
+  CoordinationType coord_type = 2;
+  string proposal = 3;        // 提议内容
+  map<string, string> options = 4; // 选项
+  string decision = 5;        // 最终决策（DECISION类型用）
+}
+
+enum CoordinationType {
+  LEADER_ELECTION = 0;  // 领导者选举
+  CONSENSUS = 1;        // 共识达成
+  CONFLICT_RESOLVE = 2; // 冲突解决
+  RESOURCE_ALLOC = 3;   // 资源分配
+}
+
+// ==================== 响应结构 ====================
+
+message MessageAck {
+  string message_id = 1;      // 原消息ID
+  bool received = 2;
+  int64 processed_at = 3;     // 处理时间戳
+  string error = 4;           // 错误信息（如有）
+}
+
+message ErrorDetail {
+  int32 code = 1;
+  string message = 2;
+  string detail = 3;          // 详细错误信息
+  map<string, string> context = 4;
+}
+
+// ==================== 服务定义 ====================
+
+service AgentCommunication {
+  // 发送消息（同步，等待响应）
+  rpc SendMessage(Message) returns (MessageAck);
+  
+  // 流式通信（用于持续交互）
+  rpc StreamMessages(stream Message) returns (stream Message);
+  
+  // 查询Agent能力
+  rpc QueryCapabilities(AgentID) returns (CapabilityList);
+  
+  // 健康检查
+  rpc HealthCheck(AgentID) returns (HealthStatus);
+}
+
+message CapabilityList {
+  AgentID agent = 1;
+  repeated Capability capabilities = 2;
+  int64 reported_at = 3;
+}
+
+message Capability {
+  string name = 1;
+  string description = 2;
+  map<string, string> parameters = 3; // 能力参数定义
+}
+
+message HealthStatus {
+  AgentID agent = 1;
+  bool healthy = 2;
+  string version = 3;
+  int64 uptime_seconds = 4;
+}

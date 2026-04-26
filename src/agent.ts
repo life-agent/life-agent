@@ -472,10 +472,24 @@ export class Agent implements RoomAgent {
 
       // Prepare input for QueryEngine
       // Group chat messages go to system prompt, not user message
-      const chatContext = pendingMessages.map((p) => {
-        const senderLabel = p.senderType === 'user' ? '甲方' : p.senderName;
-        return `[${senderLabel}|${p.senderId}]\n${p.content}`;
-      }).join('\n\n---\n\n');
+      // Include self messages but mark them so agent knows they already spoke
+      // Also filter out messages that contain accumulated context (polluted old messages)
+      const chatContext = pendingMessages
+        .filter((p) => {
+          // Skip messages that contain accumulated context markers (polluted from old bugs)
+          // These messages have "---" separators or "**观察**" sections
+          if (p.content.includes('\n\n---\n\n')) return false;
+          if (p.content.includes('**观察**')) return false;
+          // Skip if content is excessively long (>5000 chars) - likely accumulated
+          if (p.content.length > 5000) return false;
+          return true;
+        })
+        .map((p) => {
+          const isSelf = p.senderType === 'agent' && p.senderId === this.agentId;
+          const senderLabel = p.senderType === 'user' ? '甲方' : (isSelf ? `${p.senderName}(你)` : p.senderName);
+          return `[${senderLabel}|${p.senderId}]\n${p.content}`;
+        })
+        .join('\n\n---\n\n');
 
       this.logger.info(`Calling QueryEngine for session ${sessionId}...`);
 

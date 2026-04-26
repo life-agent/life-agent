@@ -1,0 +1,140 @@
+syntax = "proto3";
+
+package mascomm;
+
+option go_package = "github.com/mas-comm-poc/pkg/protocol";
+
+// ==================== 基础消息 ====================
+
+// Agent唯一标识
+message AgentID {
+  string agent_id = 1;      // 全局唯一ID
+  string agent_type = 2;    // 类型：pm/dev/architect等
+  string endpoint = 3;      // gRPC地址：host:port
+  string version = 4;       // Agent版本
+}
+
+// 消息信封 - 所有消息的统一包装
+message MessageEnvelope {
+  string message_id = 1;    // UUID
+  string correlation_id = 2; // 关联ID，用于请求-响应匹配
+  
+  // 路由
+  AgentID from = 3;
+  AgentID to = 4;
+  
+  // 元数据
+  int64 timestamp = 5;      // Unix毫秒
+  int32 ttl = 6;            // 存活时间（秒）
+  string trace_id = 7;      // 分布式追踪
+  
+  // 载荷
+  oneof payload {
+    DirectMessage direct = 10;
+    BroadcastMessage broadcast = 11;
+    TaskMessage task = 12;
+    SystemMessage system = 13;
+  }
+}
+
+// ==================== 消息类型 ====================
+
+// 点对点消息
+message DirectMessage {
+  string topic = 1;
+  bytes content = 2;
+  string content_type = 3;  // application/json等
+  bool require_ack = 4;     // 是否需要确认
+}
+
+// 广播消息
+message BroadcastMessage {
+  string topic = 1;
+  bytes content = 2;
+  string content_type = 3;
+  repeated string target_types = 4; // 目标Agent类型过滤，空=全部
+}
+
+// 任务消息
+message TaskMessage {
+  string task_id = 1;
+  string task_type = 2;     // analysis/design/implementation
+  string title = 3;
+  bytes payload = 4;
+  int64 deadline_ms = 5;    // 截止时间点
+  int32 priority = 6;       // 0=Critical, 1=High, 2=Normal, 3=Low
+  repeated string dependencies = 7;
+}
+
+// 系统消息
+message SystemMessage {
+  enum Type {
+    HEARTBEAT = 0;
+    STATUS_UPDATE = 1;
+    SHUTDOWN = 2;
+    ERROR = 3;
+  }
+  Type type = 1;
+  bytes payload = 2;
+}
+
+// ==================== 响应 ====================
+
+message MessageAck {
+  string message_id = 1;
+  bool success = 2;
+  int64 received_at = 3;
+  string error = 4;
+}
+
+// ==================== 服务定义 ====================
+
+service AgentService {
+  // 发送消息
+  rpc SendMessage(MessageEnvelope) returns (MessageAck);
+  
+  // 流式接收消息（Agent长连接订阅）
+  rpc SubscribeMessages(AgentID) returns (stream MessageEnvelope);
+  
+  // 注册到集群
+  rpc RegisterAgent(AgentInfo) returns (RegistrationResult);
+  
+  // 注销
+  rpc UnregisterAgent(AgentID) returns (MessageAck);
+  
+  // 健康检查
+  rpc HealthCheck(AgentID) returns (HealthStatus);
+}
+
+message AgentInfo {
+  AgentID agent = 1;
+  repeated string capabilities = 2; // Agent能力列表
+  map<string, string> metadata = 3;
+}
+
+message RegistrationResult {
+  bool success = 1;
+  string assigned_id = 2;
+  repeated AgentID known_agents = 3; // 返回已知的其他Agent
+}
+
+message HealthStatus {
+  bool healthy = 1;
+  float cpu_usage = 2;
+  float memory_usage = 3;
+  int32 active_tasks = 4;
+  int64 uptime_seconds = 5;
+}
+
+// ==================== 网关服务 ====================
+
+service GatewayService {
+  // WebSocket客户端连接后，通过gRPC Stream与Agent通信
+  rpc ConnectAgent(ConnectRequest) returns (stream MessageEnvelope);
+}
+
+message ConnectRequest {
+  string client_id = 1;
+  string agent_type = 2;
+  string token = 3;
+}

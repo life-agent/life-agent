@@ -1,0 +1,127 @@
+syntax = "proto3";
+
+option go_package = "github.com/mas/pb";
+
+package mas;
+
+// 消息类型枚举
+enum MessageType {
+  UNKNOWN = 0;
+  HEARTBEAT = 1;
+  HEARTBEAT_ACK = 2;
+  TASK_ASSIGN = 3;
+  TASK_RESULT = 4;
+  AGENT_REGISTER = 5;
+  AGENT_UNREGISTER = 6;
+  BROADCAST = 7;
+  DIRECT = 8;
+}
+
+// 消息头 - 包含路由和元信息
+message MessageHeader {
+  string message_id = 1;      // 全局唯一消息ID
+  MessageType type = 2;       // 消息类型
+  string from_agent = 3;      // 发送方Agent ID
+  string to_agent = 4;        // 接收方Agent ID (空表示广播)
+  string session_id = 5;      // 会话ID，用于关联请求响应
+  int64 timestamp = 6;        // 发送时间戳 (Unix毫秒)
+  string version = 7;         // 协议版本，如 "1.0"
+  map<string, string> metadata = 8; // 扩展元数据
+}
+
+// Agent信息
+message AgentInfo {
+  string agent_id = 1;
+  string agent_type = 2;      // agent类型：worker/coordinator/gateway
+  string host = 3;
+  int32 port = 4;
+  map<string, string> labels = 5; // 标签：region=cn, gpu=true 等
+  int64 registered_at = 6;
+  int64 last_heartbeat = 7;
+  string status = 8;          // online/offline/busy
+}
+
+// 任务信息
+message TaskInfo {
+  string task_id = 1;
+  string task_type = 2;
+  bytes payload = 3;
+  int32 priority = 4;
+  int64 deadline = 5;
+  map<string, string> requirements = 6; // 任务要求：memory=8G, gpu=true
+}
+
+// 消息体 - 统一的消息容器
+message Message {
+  MessageHeader header = 1;
+  oneof payload {
+    Heartbeat heartbeat = 10;
+    HeartbeatAck heartbeat_ack = 11;
+    TaskAssign task_assign = 12;
+    TaskResult task_result = 13;
+    AgentRegister agent_register = 14;
+    AgentUnregister agent_unregister = 15;
+    bytes raw_payload = 20;   // 通用二进制payload
+  }
+}
+
+// 心跳
+message Heartbeat {
+  AgentInfo agent = 1;
+  int64 sequence = 2;         // 心跳序号，用于检测丢包
+  map<string, string> metrics = 3; // CPU、内存等指标
+}
+
+// 心跳确认
+message HeartbeatAck {
+  int64 sequence = 1;
+  int64 server_time = 2;      // 网关返回的服务器时间
+  repeated string active_agents = 3; // 当前在线的agent列表
+}
+
+// 任务分配
+message TaskAssign {
+  TaskInfo task = 1;
+  string from_agent = 2;
+}
+
+// 任务结果
+message TaskResult {
+  string task_id = 1;
+  bool success = 2;
+  bytes result = 3;
+  string error_message = 4;
+  int64 completed_at = 5;
+}
+
+// Agent注册
+message AgentRegister {
+  AgentInfo agent = 1;
+}
+
+// Agent注销
+message AgentUnregister {
+  string agent_id = 1;
+  string reason = 2;
+}
+
+// 网关服务定义
+service GatewayService {
+  // 双向流：Agent与网关维持长连接
+  rpc Stream(stream Message) returns (stream Message);
+  
+  // 单次请求：Agent注册
+  rpc Register(AgentRegister) returns (Message);
+  
+  // 单次请求：Agent注销
+  rpc Unregister(AgentUnregister) returns (Message);
+}
+
+// Agent间通信服务
+service AgentService {
+  // Agent直接通信（P2P）
+  rpc SendDirect(Message) returns (Message);
+  
+  // 广播消息
+  rpc Broadcast(Message) returns (Message);
+}

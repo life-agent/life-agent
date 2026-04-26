@@ -1,0 +1,229 @@
+syntax = "proto3";
+
+package multiagent.registry;
+
+option go_package = "github.com/multiagent/proto/registry";
+
+import "multiagent/protocol/protocol.proto";
+
+// 服务注册发现协议
+// 职责：Agent/服务的注册、发现、健康检查与负载均衡
+
+// ==================== 服务注册 ====================
+
+message RegisterRequest {
+  ServiceInstance instance = 1;
+  int32 lease_seconds = 2;          // 租约时长，默认60秒
+}
+
+message RegisterResponse {
+  bool success = 1;
+  string registration_id = 2;
+  int64 expires_at = 3;             // 过期时间
+  string error = 4;
+}
+
+// ==================== 服务实例定义 ====================
+
+message ServiceInstance {
+  string instance_id = 1;           // 全局唯一实例ID
+  string service_name = 2;          // 服务名
+  string service_version = 3;       // 版本号
+  
+  // 角色信息
+  multiagent.protocol.AgentID agent_id = 4;
+  repeated string capabilities = 5; // 能力列表
+  
+  // 网络信息
+  repeated ServiceEndpoint endpoints = 6;
+  string region = 7;
+  string zone = 8;
+  
+  // 状态
+  ServiceStatus status = 9;
+  float load_factor = 10;           // 负载因子 0.0-1.0
+  int64 registered_at = 11;
+  int64 last_heartbeat = 12;
+  
+  // 元数据
+  map<string, string> metadata = 13;
+  map<string, string> labels = 14;  // 标签，用于筛选
+}
+
+message ServiceEndpoint {
+  string protocol = 1;              // grpc/http/websocket
+  string address = 2;               // IP或域名
+  int32 port = 3;
+  string path = 4;                  // HTTP路径或gRPC服务名
+  map<string, string> options = 5;  // 协议特定选项
+}
+
+enum ServiceStatus {
+  STARTING = 0;     // 启动中
+  HEALTHY = 1;      // 健康
+  DEGRADED = 2;     // 降级运行
+  UNHEALTHY = 3;    // 不健康
+  STOPPING = 4;     // 停止中
+  OFFLINE = 5;      // 离线
+}
+
+// ==================== 服务发现 ====================
+
+message DiscoverRequest {
+  string service_name = 1;          // 按服务名发现
+  repeated string capabilities = 2; // 按能力发现
+  string region = 3;
+  string zone = 4;
+  map<string, string> labels = 5;   // 标签筛选
+  bool only_healthy = 6;            // 只返回健康实例
+  int32 limit = 7;
+}
+
+message DiscoverResponse {
+  repeated ServiceInstance instances = 1;
+  int32 total = 2;
+  string service_version = 3;       // 最新版本
+}
+
+message WatchRequest {
+  string service_name = 1;
+  repeated string capabilities = 2;
+  map<string, string> labels = 3;
+}
+
+message WatchResponse {
+  enum ChangeType {
+    REGISTER = 0;     // 新注册
+    UNREGISTER = 1;   // 注销
+    UPDATE = 2;       // 更新
+    HEARTBEAT = 3;    // 心跳
+  }
+  ChangeType type = 1;
+  ServiceInstance instance = 2;
+  string reason = 3;
+}
+
+// ==================== 心跳与健康检查 ====================
+
+message HeartbeatRequest {
+  string instance_id = 1;
+  float load_factor = 2;
+  ServiceStatus status = 3;
+  map<string, string> metrics = 4;  // 额外指标
+}
+
+message HeartbeatResponse {
+  bool success = 1;
+  int32 new_lease_seconds = 2;
+  bool should_shutdown = 3;         // 服务端要求关闭
+  string message = 4;
+}
+
+message HealthCheckRequest {
+  string instance_id = 1;
+  bool deep_check = 2;              // 深度检查
+}
+
+message HealthCheckResponse {
+  bool healthy = 1;
+  repeated HealthDetail details = 2;
+  int64 checked_at = 3;
+}
+
+message HealthDetail {
+  string component = 1;
+  bool healthy = 2;
+  string status = 3;
+  float score = 4;                  // 健康分数
+}
+
+// ==================== 服务注销 ====================
+
+message DeregisterRequest {
+  string instance_id = 1;
+  string reason = 2;
+  bool graceful = 3;                // 是否优雅退出
+}
+
+message DeregisterResponse {
+  bool success = 1;
+}
+
+// ==================== 服务列表 ====================
+
+message ListServicesRequest {
+  string prefix = 1;                // 名称前缀
+  string status = 2;                // 状态筛选
+}
+
+message ListServicesResponse {
+  repeated ServiceSummary services = 1;
+}
+
+message ServiceSummary {
+  string service_name = 1;
+  string version = 2;
+  int32 instance_count = 3;
+  int32 healthy_count = 4;
+  repeated string capabilities = 5;
+}
+
+// ==================== 租约管理 ====================
+
+message LeaseInfo {
+  string instance_id = 1;
+  int64 issued_at = 2;
+  int64 expires_at = 3;
+  int32 ttl_seconds = 4;
+  int32 remaining_seconds = 5;
+}
+
+message RenewLeaseRequest {
+  string instance_id = 1;
+  int32 requested_ttl = 2;
+}
+
+message RenewLeaseResponse {
+  bool success = 1;
+  LeaseInfo lease = 2;
+}
+
+// ==================== 统计信息 ====================
+
+message RegistryStats {
+  int32 total_services = 1;
+  int32 total_instances = 2;
+  int32 healthy_instances = 3;
+  map<string, int32> by_status = 4;
+  map<string, int32> by_region = 5;
+  int64 last_updated = 6;
+}
+
+message GetStatsRequest {
+  bool detailed = 1;
+}
+
+// ==================== 服务定义 ====================
+
+service ServiceRegistry {
+  // 服务注册
+  rpc Register(RegisterRequest) returns (RegisterResponse);
+  rpc Deregister(DeregisterRequest) returns (DeregisterResponse);
+  
+  // 服务发现
+  rpc Discover(DiscoverRequest) returns (DiscoverResponse);
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
+  
+  // 心跳与健康
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  rpc CheckHealth(HealthCheckRequest) returns (HealthCheckResponse);
+  
+  // 服务列表
+  rpc ListServices(ListServicesRequest) returns (ListServicesResponse);
+  
+  // 租约管理
+  rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse);
+  
+  // 统计
+  rpc GetStats(GetStatsRequest) returns (RegistryStats);
+}

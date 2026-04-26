@@ -94,14 +94,19 @@ export class Session {
       // Events are yielded directly
     };
 
-    // Store original message count for rollback on error
-    const originalCount = this.messages.length;
+    // For group chat, use a temporary messages array to avoid accumulating history
+    // Group chat context is passed via system prompt (chatContext), not via messages array
+    const isGroupChat = !!chatContext;
+    const messagesForLLM = isGroupChat ? [] : this.messages;
+
+    // Store original message count for rollback on error (only for non-group chat)
+    const originalCount = isGroupChat ? 0 : this.messages.length;
 
     try {
       // Process through QueryEngine
       let eventCount = 0;
       for await (const event of this.queryEngine.submit(
-        this.messages,
+        messagesForLLM,
         userInput,
         this.id,
         agentDataDir,
@@ -115,13 +120,20 @@ export class Session {
 
         // Save session after each message completion
         if (event.type === 'message_stop') {
-          // Add timestamp to the last message
-          if (this.messages.length > 0) {
-            const lastMessage = this.messages[this.messages.length - 1];
+          // For group chat, don't accumulate messages in this.messages
+          // The conversation history is already in messages.jsonl via chatContext
+          if (!isGroupChat && messagesForLLM.length > 0) {
+            // Add timestamp to the last message
+            const lastMessage = messagesForLLM[messagesForLLM.length - 1];
             if (lastMessage && !lastMessage.timestamp) {
               lastMessage.timestamp = Date.now();
             }
+            // Sync back to this.messages (for non-group chat)
+            if (messagesForLLM !== this.messages) {
+              this.messages = [...messagesForLLM];
+            }
           }
+
           this.metadata.messageCount = this.messages.length;
           this.metadata.fileRegistry = Object.fromEntries(this.fileRegistry);
           this.save();
@@ -132,8 +144,10 @@ export class Session {
     } catch (error) {
       this.logger.error('Stream error:', serializeError(error));
 
-      // Rollback on error
-      this.messages = this.messages.slice(0, originalCount);
+      // Rollback on error (only for non-group chat)
+      if (!isGroupChat) {
+        this.messages = this.messages.slice(0, originalCount);
+      }
 
       const errorEvent: SSEEvent = {
         type: 'error',

@@ -1,0 +1,114 @@
+syntax = "proto3";
+
+package mas;
+option go_package = "./proto";
+
+import "google/protobuf/timestamp.proto";
+
+// Agent注册信息
+message AgentInfo {
+    string agent_id = 1;           // 全局唯一ID
+    string agent_type = 2;         // 类型：worker/coordinator/gateway
+    string region = 3;             // 所在区域
+    string endpoint = 4;           // gRPC地址
+    map<string, string> labels = 5; // 标签：能力、权重等
+    int32  capacity = 6;           // 并发处理能力
+    google.protobuf.Timestamp register_time = 7;
+}
+
+// 健康检查上报
+message HealthStatus {
+    string agent_id = 1;
+    bool   healthy = 2;
+    int32  active_tasks = 3;
+    float  cpu_percent = 4;
+    float  memory_percent = 5;
+    google.protobuf.Timestamp report_time = 6;
+}
+
+// 消息定义 - 支持灰度路由
+message Message {
+    string msg_id = 1;
+    string from_agent = 2;
+    string to_agent = 3;           // 空表示广播
+    string msg_type = 4;           // task/heartbeat/control
+    bytes  payload = 5;
+    
+    // 路由控制
+    string routing_tag = 10;       // 灰度标签
+    string region_hint = 11;       // 区域偏好
+    int32  priority = 12;          // 优先级 0-9
+    
+    google.protobuf.Timestamp create_time = 20;
+    int32  ttl = 21;               // 消息存活时间(秒)
+}
+
+// 消息确认
+message MessageAck {
+    string msg_id = 1;
+    bool   success = 2;
+    string error = 3;
+}
+
+// 服务发现接口
+service Registry {
+    // 注册/心跳
+    rpc Register(AgentInfo) returns (RegisterResponse);
+    rpc Heartbeat(HealthStatus) returns (HeartbeatResponse);
+    rpc Deregister(AgentInfo) returns (DeregisterResponse);
+    
+    // 发现
+    rpc Discover(DiscoverRequest) returns (DiscoverResponse);
+    rpc Watch(WatchRequest) returns (stream WatchEvent);
+}
+
+message RegisterResponse {
+    bool success = 1;
+    string lease_id = 2;           // etcd lease ID
+    int64  ttl_seconds = 3;
+}
+
+message HeartbeatResponse {
+    bool success = 1;
+    repeated WatchEvent updates = 2; // 增量更新
+}
+
+message DeregisterResponse {
+    bool success = 1;
+}
+
+message DiscoverRequest {
+    string agent_type = 1;
+    string region = 2;
+    map<string, string> labels = 3;
+}
+
+message DiscoverResponse {
+    repeated AgentInfo agents = 1;
+}
+
+message WatchRequest {
+    string agent_type = 1;         // 空表示监听所有
+    string region = 2;
+}
+
+message WatchEvent {
+    enum EventType {
+        PUT = 0;
+        DELETE = 1;
+    }
+    EventType type = 1;
+    AgentInfo agent = 2;
+}
+
+// 消息总线接口
+service MessageBus {
+    rpc Send(Message) returns (MessageAck);
+    rpc SendStream(stream Message) returns (stream MessageAck);
+    rpc Subscribe(SubscribeRequest) returns (stream Message);
+}
+
+message SubscribeRequest {
+    string agent_id = 1;
+    repeated string msg_types = 2;
+}

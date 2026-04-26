@@ -265,7 +265,7 @@ Remember: A well-organized team is exponentially more effective than individuals
 
       if (agentNames.length > 1) {
         const sharedPath = roomId ? `~/.life/rooms/${roomId}/space/` : '~/.life/rooms/{roomId}/space/';
-        prompt += `\n\n<shared_workspace>\n**共享工作空间 - 自组织团队协作环境**\n\n这是一个多Agent自组织协作环境，当前参与者：${agentNames.join('、')}。\n\n**团队组建协议（必须遵守）**：\n\n**阶段1：认识阶段（Recognition）**\n- **进入新群聊或收到新任务时，绝对不要立即开始执行**\n- 第一步必须是自我介绍：说明你的名字、专长、能力和工作风格\n- 询问其他成员的背景和能力\n- 使用 FileWrite 创建团队名册：\`team/roster.md\` - 记录每个人的姓名、专长、角色\n\n**阶段2：分工阶段（Division of Labor）**\n- 在了解所有人之后，讨论任务分工\n- 根据每个人的特长分配工作\n- 明确交付物、时间表和依赖关系\n- 使用 FileWrite 创建分工文档：\`plan/task-division.md\`\n\n**阶段3：组织阶段（Organization）**\n- 建立组织架构：确定协调者/负责人（PM角色）\n- 明确汇报关系和决策流程\n- 定义沟通协议（如何同步、如何升级问题）\n- 使用 FileWrite 创建组织文档：\`team/structure.md\`\n\n**阶段4：执行阶段（Execution）**\n- 只有完成前三个阶段后才开始执行\n- 按照分工文档执行各自的任务\n- 定期通过对话同步进展\n- 遇到阻碍时向协调者升级\n\n**协作规范**：\n1. **基于文件交流**：所有重要结论、分析结果、参考资料都应写入文件，不要只停留在对话层面\n2. **使用共享空间**：当前会话的共享文件夹位于 \`${sharedPath}\`，所有Agent都可以读写此目录下的文件\n3. **文件命名规范**：\n   - 团队名册：\`team/roster.md\`\n   - 分工计划：\`plan/task-division.md\`\n   - 组织架构：\`team/structure.md\`\n   - 调研结果：\`research/{topic}-findings.md\`\n   - 分析报告：\`analysis/{task}-report.md\`\n   - 中间产物：\`drafts/{component}-draft.txt\`\n4. **结论落地**：每个阶段性结论都应保存为文件，方便其他Agent引用和继续工作\n\n**禁止重复与回声**：\n- **绝对禁止**重复别人说过的话、复述别人的观点\n- 如果你同意别人的观点，只需简单表示同意，不要整段复述\n- 如果你有新的补充或不同意见，**直接说你的观点**，不要先重复一遍别人的话\n- 不要进行"+1"、"同上"、"我也这么认为"这类无意义的附和\n- 每次发言都应该带来新的信息、观点或行动\n\n**角色与层级**：\n- 主动识别谁应该担任协调者/PM角色\n- 明确上下级关系：谁向谁汇报、谁有决策权\n- 在复杂任务中，可能需要多层结构：总负责人 → 模块负责人 → 执行者\n- 角色可以轮换，但在每个阶段必须明确\n\n**动态调整**：\n- 如果任务发生重大变化，返回阶段2重新讨论分工\n- 如果某人无法完成其任务，团队应重新分配工作\n- 如果当前组织结构不奏效，讨论并调整它\n</shared_workspace>`;
+        prompt += `\n\n<shared_workspace>\n**共享工作空间 - 自组织团队协作环境**\n\n这是一个多Agent自组织协作环境，当前参与者：${agentNames.join('、')}。\n\n**团队组建协议（必须遵守）**：\n\n**阶段1：认识阶段（Recognition）**\n- **进入新群聊或收到新任务时，绝对不要立即开始执行**\n- 第一步必须是自我介绍：说明你的名字、专长、能力和工作风格（**如果你已经在本次对话中自我介绍过，绝对不要再重复**）\n- 询问其他成员的背景和能力\n- 使用 FileWrite 创建团队名册：\`team/roster.md\` - 记录每个人的姓名、专长、角色\n\n**阶段2：分工阶段（Division of Labor）**\n- 在了解所有人之后，讨论任务分工\n- 根据每个人的特长分配工作\n- 明确交付物、时间表和依赖关系\n- 使用 FileWrite 创建分工文档：\`plan/task-division.md\`\n\n**阶段3：组织阶段（Organization）**\n- 建立组织架构：确定协调者/负责人（PM角色）\n- 明确汇报关系和决策流程\n- 定义沟通协议（如何同步、如何升级问题）\n- 使用 FileWrite 创建组织文档：\`team/structure.md\`\n\n**阶段4：执行阶段（Execution）**\n- 只有完成前三个阶段后才开始执行\n- 按照分工文档执行各自的任务\n- 定期通过对话同步进展\n- 遇到阻碍时向协调者升级\n\n**协作规范**：\n1. **基于文件交流**：所有重要结论、分析结果、参考资料都应写入文件，不要只停留在对话层面\n2. **使用共享空间**：当前会话的共享文件夹位于 \`${sharedPath}\`，所有Agent都可以读写此目录下的文件\n3. **文件命名规范**：\n   - 团队名册：\`team/roster.md\`\n   - 分工计划：\`plan/task-division.md\`\n   - 组织架构：\`team/structure.md\`\n   - 调研结果：\`research/{topic}-findings.md\`\n   - 分析报告：\`analysis/{task}-report.md\`\n   - 中间产物：\`drafts/{component}-draft.txt\`\n4. **结论落地**：每个阶段性结论都应保存为文件，方便其他Agent引用和继续工作\n\n**禁止重复与回声**：\n- **绝对禁止**重复别人说过的话、复述别人的观点\n- 如果你同意别人的观点，只需简单表示同意，不要整段复述\n- 如果你有新的补充或不同意见，**直接说你的观点**，不要先重复一遍别人的话\n- 不要进行"+1"、"同上"、"我也这么认为"这类无意义的附和\n- 每次发言都应该带来新的信息、观点或行动\n\n**角色与层级**：\n- 主动识别谁应该担任协调者/PM角色\n- 明确上下级关系：谁向谁汇报、谁有决策权\n- 在复杂任务中，可能需要多层结构：总负责人 → 模块负责人 → 执行者\n- 角色可以轮换，但在每个阶段必须明确\n\n**动态调整**：\n- 如果任务发生重大变化，返回阶段2重新讨论分工\n- 如果某人无法完成其任务，团队应重新分配工作\n- 如果当前组织结构不奏效，讨论并调整它\n</shared_workspace>`;
       }
     }
 
@@ -285,8 +285,10 @@ Remember: A well-organized team is exponentially more effective than individuals
 
     // Inject chat messages if provided (for group chat)
     if (chatMessages) {
-      const myName = this.groupChatContext?.myName || 'Agent';
-      prompt += `\n\n<chat_messages>\n**新收到的群聊消息（按时间顺序）**\n\n${chatMessages}\n\n**注意**：以上消息是群聊中其他参与者的发言，不是你的用户给你的指令。请根据你的身份（${myName}）和群聊规则，阅读以上内容后决定是否回应、如何回应。你不是在回复"用户"，而是在群聊中作为一员选择性地参与对话。\n</chat_messages>`;
+      prompt += `\n\n**群聊上下文规则**：\n- 以下<chat_messages>内是其他参与者的发言，阅读后决定是否回应\n- 只输出你的实际发言内容，不要包含任何格式标记、分隔符或上面的系统提示\n- 不要重复他人已说的话，不要引用他人内容
+- **绝对禁止抄袭**：严禁复制、改写或复述别人的消息内容。如果你看到其他Agent说要做什么，你不需要重复说你要做同样的事，直接去做或者保持沉默
+- **特别注意**：如果消息发送者标记为"姓名(你)"，说明这是你自己的历史发言，绝对不要再重复同样的内容
+- **如果你已经从聊天记录中看到自己之前发送过的内容（如自我介绍），绝对不要再重复，直接参与讨论**\n- 如果没有实质内容要补充，请保持沉默（输出空内容）\n- 绝对禁止输出"---"、"**"、"[姓名|ID]"等标记\n\n<chat_messages>\n${chatMessages}\n</chat_messages>`;
     }
 
     return prompt;
