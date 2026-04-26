@@ -450,43 +450,49 @@ interface AgentConfig {
 life-agent/
 ├── src/
 │   ├── index.ts              # SDK 入口，导出主要 API
-│   ├── agent.ts              # Agent 类实现
-│   ├── query-engine.ts       # QueryEngine 核心引擎
+│   ├── agent.ts              # Agent 类实现（支持 multi-agent Room）
+│   ├── query-engine.ts       # QueryEngine 核心引擎（支持群聊上下文）
 │   ├── server.ts             # HTTP 服务器 (Fastify)
-│   ├── session.ts            # 会话管理
-│   ├── session-storage.ts    # 会话持久化
+│   ├── session.ts            # 会话管理（支持群聊模式）
+│   ├── session-storage.ts    # 会话持久化 (JSONL)
+│   ├── session-memory.ts     # Session 级别记忆
+│   ├── memory.ts             # 记忆管理（自动提取与注入）
+│   ├── memory-extractor.ts   # 记忆自动提取器
+│   ├── compact.ts            # 上下文压缩
+│   ├── room.ts               # Room 多智能体房间
+│   ├── room-manager.ts       # Room 管理器
+│   ├── room-routes.ts        # Room REST API
+│   ├── room-types.ts         # Room 类型定义
 │   ├── types.ts              # 共享类型定义
+│   ├── mcp/                  # MCP 支持
+│   │   ├── client.ts         # MCP 客户端
+│   │   ├── manager.ts        # MCP 管理器
+│   │   ├── tool-adapter.ts   # 工具适配器
+│   │   └── types.ts          # MCP 类型
 │   ├── tools/
 │   │   ├── index.ts          # 工具注册表
-│   │   ├── base.ts           # 工具基类和接口
+│   │   ├── base.ts           # 工具基类
 │   │   ├── bash.ts           # Bash 工具
-│   │   ├── file-read.ts      # 文件读取工具
-│   │   ├── file-write.ts     # 文件写入工具
-│   │   ├── file-edit.ts      # 文件编辑工具
+│   │   ├── file-read.ts      # 文件读取
+│   │   ├── file-write.ts     # 文件写入
+│   │   ├── file-edit.ts      # 文件编辑
 │   │   ├── glob.ts           # Glob 工具
-│   │   ├── grep.ts           # Grep 工具
-│   │   ├── ask-user.ts       # 用户交互工具
-│   │   ├── task.ts           # 任务管理工具
-│   │   └── web.ts            # 网络工具
+│   │   └── grep.ts           # Grep 工具
 │   └── utils/
-│       ├── abort.ts          # 中止控制器
 │       ├── logger.ts         # 日志工具
 │       └── paths.ts          # 路径管理
 ├── webui/                    # React 前端
-│   ├── src/
-│   │   ├── App.tsx           # 主应用组件
-│   │   ├── components/
-│   │   │   ├── Chat.tsx      # 聊天界面
-│   │   │   ├── Message.tsx   # 消息组件
-│   │   │   ├── ToolCall.tsx  # 工具调用展示
-│   │   │   └── SessionList.tsx # 会话列表
-│   │   ├── hooks/
-│   │   │   └── useSSE.ts     # SSE 连接管理
-│   │   └── api.ts            # API 调用封装
-│   ├── index.html
-│   └── vite.config.ts
+│   └── src/
+│       ├── App.tsx           # 主应用（Feishu 风格）
+│       ├── components/       # 组件
+│       └── lib/              # 工具函数
 ├── examples/                 # 示例代码
-│   └── basic-agent.ts        # 基础 Agent 示例
+│   └── basic-agent.ts        # 多 Agent Room 示例
+├── docs/                     # 文档
+│   ├── DESIGN.md             # 架构设计（中文）
+│   ├── PHASE2-DESIGN.md      # Phase 2 设计
+│   └── subsystems/           # 子系统设计
+├── test/                     # 测试文件
 ├── package.json
 ├── tsconfig.json
 └── README.md
@@ -494,42 +500,43 @@ life-agent/
 
 ## 10. 开发路线图
 
-### Phase 1: 基础 Agent SDK（当前）
+### Phase 1: 基础 Agent SDK（已完成）
 
 这是 Life Agent 的"身体"和"神经系统"，实现传统 Agent 的基础能力。
 
 **核心目标**：实现可运行的 Agent 基础框架
 
 - [x] 设计文档
-- [ ] Agent 和 QueryEngine 基础实现
-- [ ] HTTP API 和 SSE 流式输出
-- [ ] 基础 WebUI（聊天界面）
-- [ ] 文件操作工具集（FileRead/Write/Edit/Glob/Grep）
-- [ ] 会话持久化（Session Storage）
-- [ ] Bash 命令执行工具
-- [ ] 基础工具集完成
+- [x] Agent 和 QueryEngine 基础实现
+- [x] HTTP API 和 SSE 流式输出
+- [x] 基础 WebUI（聊天界面）
+- [x] 文件操作工具集（FileRead/Write/Edit/Glob/Grep）
+- [x] 会话持久化（Session Storage）
+- [x] Bash 命令执行工具
+- [x] 基础工具集完成
 
 **交付物**：开发者可以通过 SDK 创建具有工具调用能力的 Agent，并自带调试界面
 
 ---
 
-### Phase 2: 交互与任务系统
+### Phase 2: 交互与任务系统（已完成）
 
 增强 Agent 的交互能力和任务管理能力。
 
-- [ ] 交互式工具（AskUserQuestion、AskUserToSelect）
-- [ ] 任务管理工具（TaskCreate/List/Get/Update/Stop）
-- [ ] 网络工具（WebFetch、WebSearch）
-- [ ] 会话管理界面（多会话切换）
-- [ ] 工具调用可视化优化
-- [ ] 错误处理和重试机制
-- [ ] 文档和示例完善
+- [x] MCP 支持（Model Context Protocol）
+- [x] 多 Agent Room 系统（群聊协作）
+- [x] 身份系统（Identity/角色定义）
+- [x] 流式传输优化（打字机效果）
+- [x] 记忆系统（Memory 自动提取与注入）
+- [x] 上下文压缩（Auto-compact）
+- [x] 错误处理和重试机制
+- [x] 文档和示例完善
 
-**交付物**：Agent 可以执行复杂的多步骤任务，并与用户进行交互式确认
+**交付物**：Agent 可以执行复杂的多步骤任务，支持多 Agent 协作和 MCP 扩展
 
 ---
 
-### Phase 3: Life-long Agent 基础（永续运行）
+### Phase 3: Life-long Agent 基础（永续运行）（规划中）
 
 开始引入 Life Agent 的核心特性：**Agent 不再"休眠"，而是持续运行**。
 
@@ -589,12 +596,12 @@ Agent 可以在多个社交场景中像真人一样交互。
 
 ---
 
-### Phase 7: 生态与扩展
+### Phase 7: 生态与扩展（部分已完成）
 
 构建完整的 Life Agent 生态。
 
-- [ ] **MCP (Model Context Protocol)** 支持
-- [ ] **多 Agent 协作**：Agent 之间可以互动和协作
+- [x] **MCP (Model Context Protocol)** 支持
+- [x] **多 Agent 协作**：Agent 之间可以互动和协作
 - [ ] **插件系统**：第三方扩展机制
 - [ ] **权限与安全管理**：精细的权限控制
 - [ ] **部署与运维**：生产环境部署方案
@@ -621,6 +628,6 @@ Agent 可以在多个社交场景中像真人一样交互。
 
 ---
 
-**当前阶段**：Phase 1 - 基础 Agent SDK
+**当前阶段**：Phase 1 & 2 已完成，Phase 7 (MCP + 多 Agent 协作) 已实现
 
-**下一步**：根据此设计文档，开始 Phase 1 的实现。
+**下一步**：根据用户反馈持续优化多 Agent 协作体验，规划 Phase 3 永续运行功能
